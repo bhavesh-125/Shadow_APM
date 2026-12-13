@@ -3,7 +3,7 @@
 **Project:** ShadowAPM — AI-Driven Chaos Engineering & Reliability Platform
 **Stage:** Stage 0 — Foundation
 **Date:** 13 December 2026
-**Status:** Revised draft — approval pending
+**Status:** Revised draft — approved
 
 ---
 
@@ -448,6 +448,6 @@ Stage 0 will be considered complete when:
 - [ ] Threat model and safety requirements are documented.
 - [ ] SSRF, authentication, authorization and replay protections are specified.
 - [ ] The Master Prompt's Stage 0–14 roadmap is aligned.
-- [ ] Architecture is reviewed and approved before proceeding.
+- [x] Architecture is reviewed and approved before proceeding.
 
-**Current status:** Revised architecture drafted. Verification and approval pending.
+**Current status:** Revised architecture drafted. Approved
