@@ -437,3 +437,96 @@ Known bugs/blockers/risks: Stage 1.1 has not yet been committed. The Starlette/h
 Next exact task: Review the four changed application files, verify the final Git diff, and commit Stage 1.1 after approval.
 
 Resume command/instruction: cd D:\ShadowAPM followed by git status --short.
+
+
+### Update — 2026-12-27 — Stage 1 / Tasks 1.2–1.8
+
+- Status: Implementation and tests verified; consolidated Git review and commit pending.
+- Goal: Complete the backend foundation, including PostgreSQL configuration, SQLAlchemy, database models and schemas, Alembic migrations, API registry, and automated registry tests.
+
+#### Work completed
+
+- Stage 1.1 application settings were committed separately.
+- Stage 1.2 native PostgreSQL setup was completed and verified locally.
+- Stage 1.3 secure database configuration implemented using environment variables and SecretStr.
+- Stage 1.4 SQLAlchemy engine, session handling, and database dependency implemented.
+- Stage 1.5 ORM models and Pydantic schemas implemented.
+- Stage 1.6 Alembic migrations created and applied.
+- Stage 1.7 API registry endpoints implemented.
+- Stage 1.8 automated API registry tests implemented.
+
+#### Files created
+
+- `.env.example`
+- `alembic.ini`
+- `backend/app/database.py`
+- `backend/app/models/` — model definitions and package exports.
+- `backend/app/routers/` — registry router and package exports.
+- `backend/app/schemas/` — request/response schemas and package exports.
+- `backend/migrations/` — Alembic environment, templates and migration revisions.
+- `backend/tests/conftest.py`
+- `backend/tests/test_database.py`
+- `backend/tests/test_models.py`
+- `backend/tests/test_registry.py`
+- `backend/tests/test_schemas.py`
+
+#### Files modified
+
+- `backend/app/config.py`
+- `backend/app/main.py`
+- `backend/requirements.txt`
+- `backend/tests/test_config.py`
+
+#### Database and migration verification
+
+- PostgreSQL 16.13 is installed locally.
+- Database: `shadowapm`.
+- Application role: `shadowapm_app`.
+- Alembic current revision: `b975ddffbd13` (head).
+- `python -m alembic check`: No new upgrade operations detected.
+- `python -m pip check`: No broken requirements found.
+
+#### Tests and checks
+
+- Full automated test suite: 60 passed, 2 warnings.
+- API registry automated tests: 19 passed.
+- Schema tests: 26 passed.
+- Manual Swagger registry workflow was reported completed, including registration, retrieval, update, enable/disable, duplicate handling and validation.
+- `git diff --check`: no whitespace errors; a line-ending warning was observed for `backend/app/config.py`.
+- `.env` ignore rule verified with `git check-ignore -v .env`.
+- Accidental file `-files --others --exclude-standard` deleted and its absence verified.
+
+#### Git state
+
+- Branch: `main`.
+- Latest existing Stage 1.1 commit: `abd77e6` (`feat: add centralized application settings`).
+- Stage 1.3–1.8 changes remain uncommitted.
+- No files have been staged for the consolidated commit.
+- `.env` is ignored and does not appear in the working-tree status.
+- Accidental file is no longer present.
+
+#### Decisions and reasons
+
+- Database credentials are loaded from `.env`; secrets are not stored in source control.
+- Database engine creation is lazy, avoiding unnecessary connections during imports and tests.
+- SQLite in-memory fixtures isolate automated tests from the local PostgreSQL database.
+- Database uniqueness constraints provide protection against duplicate API base URLs, including concurrent registration attempts.
+- API registry deactivation is preferred over permanent deletion to preserve records and history.
+- URL validation in the registry is syntactic validation, not a substitute for the SSRF protections required in Stage 3.
+- Keep Stage 1.3–1.8 in one consolidated commit after the complete review and explicit approval.
+
+#### Known issues and limitations
+
+- Two non-blocking test warnings remain: Starlette/httpx TestClient deprecation and the deprecated HTTP 422 constant.
+- URL canonicalization currently removes trailing slashes but does not fully normalize equivalent scheme/hostname casing.
+- Registry URL validation does not implement the full SSRF protections planned for Stage 3.
+- Manual Swagger results were user-reported; their original command output is not retained in this update.
+- `.env.example` and all newly created files still require final content review before staging.
+
+#### Next exact task
+
+Complete the final source/configuration review, verify `.env.example` contains placeholders only, inspect the complete untracked-file contents, and rerun final repository checks. Then present the proposed consolidated file list and wait for explicit approval before staging or committing.
+
+#### Resume instruction
+
+Read this update and inspect the actual repository. Do not redo verified Stage 1 work. Finish the consolidated Stage 1 review, but do not stage or commit without explicit approval. After Stage 1 is finalized, begin Stage 2 by creating the independent MovieBookingAPI outside the ShadowAPM repository.

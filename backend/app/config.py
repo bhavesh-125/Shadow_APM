@@ -1,6 +1,6 @@
-
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,12 @@ class Settings(BaseSettings):
         "test",
         "production",
     ] = "development"
+
+    db_host: str = "127.0.0.1"
+    db_port: int = 5432
+    db_name: str = "shadowapm"
+    db_user: str = "shadowapm_app"
+    db_password: SecretStr = SecretStr("")
 
 
 settings = Settings()
