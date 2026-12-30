@@ -8,7 +8,7 @@ from backend.app.models import Base
 
 config = context.config
 
-if config.config_file_name is not None:
+if config.config_file_name is not None and "connection" not in config.attributes:
     fileConfig(config.config_file_name)
 
 # Importing Base through the models package registers
@@ -35,6 +35,13 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations using the application's SQLAlchemy engine."""
+
+    if "connection" in config.attributes:
+        context.configure(connection=config.attributes["connection"],
+                          target_metadata=target_metadata, compare_type=True)
+        with context.begin_transaction():
+            context.run_migrations()
+        return
 
     engine = get_engine()
 
