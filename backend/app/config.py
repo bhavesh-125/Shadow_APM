@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     db_name: str = "shadowapm"
     db_user: str = "shadowapm_app"
     db_password: SecretStr = SecretStr("")
+
+    proxy_original_api_id: int | None = Field(default=None, ge=1, le=2147483647)
 
 
 settings = Settings()

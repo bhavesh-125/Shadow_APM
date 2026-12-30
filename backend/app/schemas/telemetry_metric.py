@@ -36,6 +36,20 @@ class TelemetryMetricCreate(SchemaBase):
     )
 
 
+GATEWAY_STATUS = {
+    "cancelled": None,
+    "pool_timeout": 503,
+    "overall_timeout": 504,
+    "read_timeout": 504,
+    "write_timeout": 504,
+    "connect_timeout": 504,
+    "transport_timeout": 504,
+    "protocol_error": 502,
+    "transport_error": 502,
+    "unsupported_response": 502,
+}
+
+
 class TelemetryMetricRead(SchemaBase):
     id: int
     experiment_id: int | None
