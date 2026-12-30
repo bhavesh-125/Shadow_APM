@@ -18,7 +18,7 @@ class TelemetryMetric(Base):
     AND error_type IS NULL AND client_status_code IS NULL AND status_code IS NOT NULL
 ) OR (
     source IS NOT NULL AND source = 'original' AND registered_api_id IS NOT NULL
-    AND correlation_id IS NOT NULL AND http_method = 'GET'
+    AND correlation_id IS NOT NULL AND http_method IN ('GET', 'POST')
     AND duration_ms >= 0 AND duration_ms < 1e308
     AND (status_code IS NULL OR status_code BETWEEN 100 AND 599)
     AND (

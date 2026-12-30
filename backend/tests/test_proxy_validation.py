@@ -141,3 +141,36 @@ def test_fastapi_request_boundary():
         assert client.get("/proxy/7/movies%2F5").json() == 400
         assert client.get("/proxy/7/movies?secret=value").json() == 400
         assert client.request("GET", "/proxy/7/movies", content=b"x").json() == 400
+
+
+@pytest.mark.parametrize("extra,chunks,status", [
+    ([], [b"{}"], 400),
+    ([(b"content-length", b"2"), (b"Content-Length", b"2")], [b"{}"], 400),
+    ([(b"content-length", b"2"), (b"Transfer-Encoding", b"chunked")], [b"{}"], 400),
+    ([(b"content-length", b"2"), (b"Cookie", b"private")], [b"{}"], 403),
+    ([(b"content-length", b"2"), (b"Accept", b"\xff")], [b"{}"], 400),
+    ([(b"content-length", b"2"), (b"Content-Type", b"text/plain")], [b"{}"], 415),
+    ([(b"content-length", b"2")], [b"{"], 400),
+    ([(b"content-length", b"2")], [b"{", b"}", b" "], 400),
+    ([(b"content-length", b"11")], [b'{"x":1e999}'], 400),
+    ([(b"content-length", b"1048576")], [b"{" + b" " * 1048574, b"} "], 413),
+    ([(b"content-length", b"1048576")], [b"{" + b" " * 1048574, b"}"], 200),
+])
+def test_post_stream_validation(extra, chunks, status):
+    parts = iter(enumerate(chunks))
+
+    async def receive():
+        index, chunk = next(parts)
+        return {"type": "http.request", "body": chunk, "more_body": index + 1 < len(chunks)}
+
+    req = Request({
+        "type": "http", "method": "POST", "path": "/proxy/7/write",
+        "raw_path": b"/proxy/7/write", "query_string": b"",
+        "headers": [(b"host", b"test"), (b"content-type", b"application/json"), *extra],
+    }, receive)
+    try:
+        result = asyncio.run(validate_request(req, (), uuid4(), ("/write",)))
+    except PolicyError as exc:
+        assert exc.status == status
+    else:
+        assert status == 200 and result.body == b"".join(chunks)

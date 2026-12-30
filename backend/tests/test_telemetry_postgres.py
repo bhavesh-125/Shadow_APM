@@ -96,3 +96,20 @@ def test_outcomes_and_loss_guard(stage3_db):
         assert len(rows) == len(samples)
         for row, event in zip(rows, samples):
             assert all(row[k] == v for k, v in event.items())
+
+
+def test_post_constraint_round_trip(isolated_pg):
+    migrate(isolated_pg, "a2c4f68db731")
+    with isolated_pg.begin() as conn:
+        conn.execute(RegisteredAPI.__table__.insert().values(
+            id=7, name="Fixture", base_url="http://127.0.0.1:9001"))
+        conn.execute(metrics.insert().values(**sample()))
+    migrate(isolated_pg, "head")
+    migrate(isolated_pg, "a2c4f68db731", downgrade=True)
+    migrate(isolated_pg, "head")
+    with isolated_pg.begin() as conn:
+        conn.execute(metrics.insert().values(**sample(http_method="POST")))
+    with pytest.raises(DBAPIError, match="Refusing to discard"):
+        migrate(isolated_pg, "a2c4f68db731", downgrade=True)
+    with isolated_pg.connect() as conn:
+        assert conn.scalars(select(metrics.c.http_method).order_by(metrics.c.id)).all() == ["GET", "POST"]

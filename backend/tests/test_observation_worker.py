@@ -251,3 +251,37 @@ def test_connection_refusal_then_recovery(gateway, writer_engine, registry):
     expected = asyncio.run(run())
     with registry() as db:
         assert str(db.scalars(select(TelemetryMetric.correlation_id)).one()) == expected
+
+
+def test_registry_refusal_fails_closed(gateway, stage3_db):
+    async def exercise():
+        async with gateway.router.lifespan_context(gateway):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway),
+                                         base_url="http://test") as client:
+                with socket.socket() as unused:
+                    unused.bind(("127.0.0.1", 0))
+                    from backend.tests.stage3_cluster import connection_options, NAME
+                    from sqlalchemy import create_engine
+                    from sqlalchemy.pool import NullPool
+                    import psycopg
+
+                    def refused():
+                        opts = connection_options()
+                        opts["port"] = unused.getsockname()[1]
+                        return psycopg.connect(dbname=NAME, **opts)
+
+                    offline = create_engine("postgresql+psycopg://", creator=refused,
+                                            poolclass=NullPool)
+                    gateway.state.registry_session = sessionmaker(offline)
+                    try:
+                        response = await client.post("/proxy/7/bookings", json={})
+                        assert response.status_code == 503
+                        assert gateway.state.observations.counts["forwarded"] == 0
+                        assert gateway.state.worker.counts["attempted"] == 0
+                    finally:
+                        offline.dispose()
+                gateway.state.registry_session = sessionmaker(stage3_db)
+                await request(client)
+
+    asyncio.run(exercise())
+    assert gateway.state.worker.counts["persisted"] == 1

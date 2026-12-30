@@ -204,3 +204,61 @@ async def exercise(run, process, python, demo, factory, stalled, entered, releas
         release.set()
         server.should_exit = True
         await task
+
+
+@pytest.mark.skipif(not DEMO, reason="requires independent MovieBookingAPI")
+def test_synthetic_writes(monkeypatch, stage3_db, writer_engine):
+    demo = Path(DEMO).resolve()
+    run = Path(tempfile.mkdtemp(prefix="stage3-synthetic-writes-"))
+    factory = sessionmaker(stage3_db)
+    with factory.begin() as db:
+        db.add(RegisteredAPI(id=7, name="Original", base_url=ORIGIN))
+    monkeypatch.setattr(proxy, "settings", Settings(
+        _env_file=None, environment="test", proxy_original_api_id=7, telemetry_enabled=True))
+    monkeypatch.setattr(proxy, "create_writer_engine", lambda: writer_engine)
+    monkeypatch.setattr(proxy, "SessionLocal", factory)
+    process = subprocess.Popen(
+        [demo / ".venv/Scripts/python.exe", "-B", "-c", SERVERS, demo], cwd=run
+    )
+    try:
+        for _ in range(300):
+            assert process.poll() is None
+            if (run / "ready").exists():
+                break
+            time.sleep(0.1)
+        assert (run / "ready").exists()
+        with TestClient(app) as client:
+            booking = client.post("/proxy/7/bookings", json={"show_id": 1, "seats": [41]})
+            assert booking.status_code == 201 and booking.json()["status"] == "pending_payment"
+            ref = booking.json()["id"]
+            payment = client.post("/proxy/7/payments",
+                                  json={"booking_id": ref, "method": "test-ok"})
+            assert payment.status_code == 200 and payment.json()["status"] == "confirmed"
+            (run / "delay").touch()
+            app.state.upstream_deadline = 0.6
+            late = client.post("/proxy/7/bookings", json={"show_id": 2, "seats": [42]})
+            assert late.status_code == 504
+            assert late.headers["x-shadowapm-write-outcome"] == "unknown"
+            assert app.state.observations.counts["forwarded"] == 3
+        with sqlite3.connect(run / "data/app.db") as db:
+            assert db.execute("SELECT show_id,status FROM bookings ORDER BY show_id").fetchall() == [
+                (1, "confirmed"), (2, "pending_payment")]
+        with sqlite3.connect(run / "data/deps.db") as db:
+            assert db.execute("SELECT count(*) FROM payments").fetchone() == (1,)
+    finally:
+        (run / "stop").touch()
+        process.wait(timeout=30)
+    trace_file = run / "data/traces/movie-app-original.jsonl"
+    spans = [json.loads(line) for line in trace_file.read_text().splitlines()]
+    server = [s for s in spans if s["kind"] == "SpanKind.SERVER"]
+    ids = [UUID(r.headers["x-correlation-id"]) for r in (booking, payment, late)]
+    assert len(server) == 3 and len(set(ids)) == 3
+    assert {UUID(s["attributes"]["shadowapm.correlation_id"]) for s in server} == set(ids)
+    with factory() as db:
+        rows = db.execute(select(TelemetryMetric.__table__).order_by(TelemetryMetric.id)).mappings().all()
+        assert [r.correlation_id for r in rows] == ids
+        assert [r.http_method for r in rows] == ["POST"] * 3
+        assert [r.status_code for r in rows] == [201, 200, None]
+        assert [r.client_status_code for r in rows] == [201, 200, 504]
+        assert rows[-1].error_type == "overall_timeout"
+        assert ref not in repr(rows) and "test-ok" not in repr(rows)

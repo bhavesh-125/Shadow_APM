@@ -1,3 +1,5 @@
+import json
+import math
 import re
 from dataclasses import dataclass
 from uuid import UUID
@@ -94,13 +96,41 @@ def request_headers(headers: Headers, correlation_id: UUID, method: str) -> dict
         raise PolicyError(415)
 
     result = {"accept-encoding": "identity", "x-correlation-id": str(correlation_id)}
+    if method == "POST":
+        types = headers.getlist("content-type")
+        if len(types) != 1 or not re.fullmatch(
+            r'application/json(?: *; *charset *= *(?:utf-8|"utf-8"))?', types[0].lower()
+        ):
+            raise PolicyError(415)
+        if size is None:
+            raise PolicyError(400)
+        result["content-type"] = types[0]
     if "accept" in headers and "accept" not in named:
         result["accept"] = ", ".join(headers.getlist("accept"))
     return result
 
 
+def _unique_object(pairs: list[tuple]) -> dict:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise PolicyError(400)
+    return obj
+
+
+def _reject_constant(value: str) -> None:
+    raise PolicyError(400)
+
+
+def _finite_number(value: str) -> float:
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise PolicyError(400)
+    return parsed
+
+
 async def validate_request(
     request: Request, templates: tuple[str, ...], correlation_id: UUID,
+    post_templates: tuple[str, ...] = (),
 ) -> ValidatedRequest:
     raw = request.scope.get("raw_path", b"")
     match = re.fullmatch(rb"/proxy/([1-9][0-9]{0,9})(/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)", raw)
@@ -109,9 +139,13 @@ async def validate_request(
     api_id = int(match[1])
     if api_id > 2147483647 or request.scope["query_string"]:
         raise PolicyError(400)
-    if request.method != "GET":
+    if request.method not in ("GET", "POST"):
         raise PolicyError(405)
     path = match[2].decode("ascii")
+    if request.method == "POST":
+        if not post_templates or path in templates:
+            raise PolicyError(405)
+        templates = post_templates
     template = _match_route(path, templates)
     incoming = Headers(raw=[(k.lower(), v) for k, v in request.headers.raw])
     headers = request_headers(incoming, correlation_id, request.method)
@@ -124,6 +158,16 @@ async def validate_request(
         if chunk and request.method == "GET":
             raise PolicyError(400)
         body.extend(chunk)
+    if request.method == "POST":
+        if len(body) != _length(incoming, 400):
+            raise PolicyError(400)
+        try:
+            decoded = json.loads(body.decode("utf-8"), object_pairs_hook=_unique_object,
+                                 parse_constant=_reject_constant, parse_float=_finite_number)
+        except (ValueError, RecursionError):
+            raise PolicyError(400) from None
+        if not isinstance(decoded, dict):
+            raise PolicyError(400)
     return ValidatedRequest(api_id, path, template, headers, request.method, bytes(body))
 
 

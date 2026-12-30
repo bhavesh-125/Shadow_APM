@@ -16,7 +16,7 @@ from backend.app.proxy.forwarder import CONNECTIONS, TIMEOUT, create_transport, 
 from backend.app.proxy.observation import Attempt, Observations
 from backend.app.proxy.persistence import ObservationWorker, create_writer_engine
 from backend.app.proxy.policy import RegistryUnavailable, authorize_destination, lookup_registration
-from backend.app.proxy.profiles import DEMO_ROUTES
+from backend.app.proxy.profiles import DEMO_POST_ROUTES, DEMO_ROUTES
 from backend.app.proxy.validation import PolicyError, validate_request
 
 
@@ -50,7 +50,7 @@ async def lifespan(app: FastAPI):
     try:
         if settings.telemetry_enabled:
             state.worker = ObservationWorker(
-                create_writer_engine(), DEMO_ROUTES,
+                create_writer_engine(), DEMO_ROUTES + DEMO_POST_ROUTES,
                 settings.observation_capacity
             )
         state.observations = Observations(state.worker.submit if state.worker else None)
@@ -107,13 +107,14 @@ async def proxy(request: Request) -> Response:
     state = request.app.state
     counts = state.observations.counts
     counts["received"] += 1
+    attempt = None
     try:
         if not state.accepting or state.admission.locked():
             counts["admission_full"] += 1
             raise PolicyError(503)
         async with state.admission:
             target = await validate_request(
-                request, DEMO_ROUTES, correlation
+                request, DEMO_ROUTES, correlation, DEMO_POST_ROUTES
             )
             registration = await lookup_registration(
                 target.api_id, state.registry_limit, state.registry_session
@@ -153,4 +154,6 @@ async def proxy(request: Request) -> Response:
         counts["disconnected"] += 1
         status = 400
     headers = {"X-Correlation-ID": str(correlation)}
+    if attempt is not None and attempt.write_uncertain:
+        headers["X-ShadowAPM-Write-Outcome"] = "unknown"
     return Response(status_code=status, headers=headers)

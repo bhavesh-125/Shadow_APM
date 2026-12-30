@@ -259,3 +259,71 @@ def test_transport_configuration(monkeypatch):
     assert options["proxy"] is None and not options["trust_env"]
     assert options["retries"] == 0
     assert options["limits"].max_connections == 8
+
+
+@pytest.mark.parametrize("route", ["bookings", "payments"])
+def test_post_bytes_and_status(client_proxy, route, caplog):
+    client, state = client_proxy
+    body = b'{ "example": "private-marker" }\n'
+    state.reply = httpx.Response(201, headers={"Content-Type": "application/json"},
+                                 stream=Stream([b'{"private-response":1}']))
+    result = client.post("/proxy/7/" + route, content=body,
+                         headers={"Content-Type": "application/json; charset=UTF-8"})
+    sent, = state.sent
+    assert sent.content == body and sent.method == "POST"
+    assert result.status_code == 201 and result.content == b'{"private-response":1}'
+    assert result.headers["x-correlation-id"] == sent.headers["x-correlation-id"]
+    assert state.observations.latest.http_method == "POST"
+    assert "private" not in repr(state.observations.latest) + caplog.text
+
+
+@pytest.mark.parametrize("body,media,status", [
+    (b'{}', "text/plain", 415), (b'{}', "application/json;charset=latin1", 415),
+    (b'[]', "application/json", 400), (b'{"x":NaN}', "application/json", 400),
+    (b'{"x":1,"x":2}', "application/json", 400), (b'\xff', "application/json", 400),
+    (b'{', "application/json", 400), (b"x" * 1048577, "application/json", 413),
+])
+def test_reject_unsafe_post(client_proxy, body, media, status):
+    client, state = client_proxy
+    result = client.post("/proxy/7/bookings", content=body, headers={"content-type": media})
+    assert result.status_code == status and not state.sent
+    assert "x-shadowapm-write-outcome" not in result.headers
+
+
+def test_post_authorization(client_proxy):
+    client, state = client_proxy
+    assert client.post("/proxy/7/movies", json={}).status_code == 405
+    assert client.post("/proxy/7/other", json={}).status_code == 404
+    state.origin = "http://127.0.0.1:9002"
+    assert client.post("/proxy/7/payments", json={}).status_code == 403
+    assert not state.sent
+
+
+def test_uncertain_post(client_proxy):
+    client, state = client_proxy
+    state.reply = httpx.ReadTimeout("private")
+    result = client.post("/proxy/7/payments", json={})
+    assert result.status_code == 504 and result.headers["x-shadowapm-write-outcome"] == "unknown"
+    assert len(state.sent) == 1
+    assert state.observations.latest.error_type == "read_timeout"
+    assert state.observations.latest.status_code is None
+    assert state.observations.counts["write_uncertain"] == 1
+
+
+@pytest.mark.parametrize("url", [
+    "/proxy/7/payments%2F", "/proxy/7/%252e%252e/bookings",
+    "/proxy/7//bookings", "/proxy/7/bookings?token=private", "/proxy/7/bookings/1",
+])
+def test_post_denial_before_dispatch(client_proxy, url):
+    client, state = client_proxy
+    result = client.post(url, json={"key": "private"})
+    assert result.status_code in (400, 404) and not state.sent
+
+
+def test_post_redirect_never_followed(client_proxy):
+    client, state = client_proxy
+    state.reply = httpx.Response(307, headers={"Location": "http://127.0.0.1:9002"},
+                                 stream=Stream([]))
+    result = client.post("/proxy/7/payments", json={})
+    assert result.status_code == 502 and len(state.sent) == 1
+    assert "location" not in result.headers and state.reply.stream.closed

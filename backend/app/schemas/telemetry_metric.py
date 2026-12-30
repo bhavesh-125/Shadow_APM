@@ -55,7 +55,7 @@ class OriginalMetricCreate(SchemaBase):
     registered_api_id: int = Field(gt=0)
     correlation_id: UUID
     source: Literal["original"]
-    http_method: Literal["GET"]
+    http_method: Literal["GET", "POST"]
     endpoint: str = Field(
         max_length=255,
         pattern=r"^(/[a-zA-Z_-][a-zA-Z0-9_-]*|/\{[a-zA-Z_][a-zA-Z0-9_]*\})+$",

@@ -7,3 +7,5 @@ DEMO_ROUTES = (
     "/shows/{show_id}/seats",
     "/health",
 )
+
+DEMO_POST_ROUTES = ("/bookings", "/payments")

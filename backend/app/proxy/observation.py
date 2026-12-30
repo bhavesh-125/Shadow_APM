@@ -49,6 +49,7 @@ class Attempt:
         self.api_id = target.api_id
         self.template = target.template
         self.method = target.method
+        self.write_uncertain = False
         self.correlation = correlation
         self.status: int | None = None
 
@@ -60,6 +61,9 @@ class Attempt:
         counts = self.observations.counts
         if error:
             counts[error] += 1
+            if self.method == "POST" and error not in ("pool_timeout", "connect_timeout"):
+                self.write_uncertain = True
+                counts["write_uncertain"] += 1
         try:
             event = Observation(
                 registered_api_id=self.api_id,
