@@ -6,6 +6,7 @@ from uuid import UUID
 
 from starlette.requests import Request
 from starlette.datastructures import Headers
+from backend.app.config import LocalProfile
 
 
 REQUEST_LIMIT = 1024 * 1024
@@ -131,14 +132,29 @@ def _finite_number(value: str) -> float:
 async def validate_request(
     request: Request, templates: tuple[str, ...], correlation_id: UUID,
     post_templates: tuple[str, ...] = (),
+    profiles: tuple[LocalProfile, ...] = (),
 ) -> ValidatedRequest:
     raw = request.scope.get("raw_path", b"")
     match = re.fullmatch(rb"/proxy/([1-9][0-9]{0,9})(/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)", raw)
     if not match or raw.decode("ascii") != request.scope["path"]:
         raise PolicyError(400)
     api_id = int(match[1])
-    if api_id > 2147483647 or request.scope["query_string"]:
+    if api_id > 2147483647:
         raise PolicyError(400)
+    profile = next((item for item in profiles if item.api_id == api_id), None)
+    if profile:
+        templates = profile.routes
+        post_templates = ()
+    query = ""
+    raw_query = request.scope["query_string"]
+    if raw_query:
+        if not profile or not profile.query_key:
+            raise PolicyError(400)
+        key, _, value = raw_query.partition(b"=")
+        if (key != profile.query_key.encode() or not re.fullmatch(rb"[1-9][0-9]{0,8}", value)
+                or int(value) > profile.query_max):
+            raise PolicyError(400)
+        query = f"?{profile.query_key}={int(value)}"
     if request.method not in ("GET", "POST"):
         raise PolicyError(405)
     path = match[2].decode("ascii")
@@ -168,7 +184,7 @@ async def validate_request(
             raise PolicyError(400) from None
         if not isinstance(decoded, dict):
             raise PolicyError(400)
-    return ValidatedRequest(api_id, path, template, headers, request.method, bytes(body))
+    return ValidatedRequest(api_id, path, template, headers, request.method, bytes(body), query)
 
 
 def response_headers(

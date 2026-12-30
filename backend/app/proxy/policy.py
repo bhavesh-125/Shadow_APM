@@ -55,4 +55,7 @@ def authorize_destination(registration: Registration, config: Settings) -> str:
     registered = registration.base_url.removesuffix("/")
     if registration.api_id == config.proxy_original_api_id and registered.lower() == origin:
         return origin
+    for profile in config.proxy_profiles:
+        if registration.api_id == profile.api_id and registered == profile.origin + profile.base_path:
+            return profile.origin
     raise PermissionError("Destination denied")

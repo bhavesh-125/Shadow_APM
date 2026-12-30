@@ -49,8 +49,9 @@ async def lifespan(app: FastAPI):
     state.accepting = False
     try:
         if settings.telemetry_enabled:
+            extra = tuple(route for p in settings.proxy_profiles for route in p.routes)
             state.worker = ObservationWorker(
-                create_writer_engine(), DEMO_ROUTES + DEMO_POST_ROUTES,
+                create_writer_engine(), DEMO_ROUTES + DEMO_POST_ROUTES + extra,
                 settings.observation_capacity
             )
         state.observations = Observations(state.worker.submit if state.worker else None)
@@ -114,7 +115,7 @@ async def proxy(request: Request) -> Response:
             raise PolicyError(503)
         async with state.admission:
             target = await validate_request(
-                request, DEMO_ROUTES, correlation, DEMO_POST_ROUTES
+                request, DEMO_ROUTES, correlation, DEMO_POST_ROUTES, settings.proxy_profiles
             )
             registration = await lookup_registration(
                 target.api_id, state.registry_limit, state.registry_session
