@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     db_password: SecretStr = SecretStr("")
 
     proxy_original_api_id: int | None = Field(default=None, ge=1, le=2147483647)
+    telemetry_enabled: bool = False
+    observation_capacity: int = Field(default=100, ge=1, le=100)
 
 
 settings = Settings()

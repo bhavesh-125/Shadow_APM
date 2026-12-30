@@ -35,6 +35,36 @@ def stage3_db(isolated_pg):
 
 
 @pytest.fixture
+def writer_engine(stage3_db, monkeypatch):
+    from sqlalchemy import URL, event
+    from backend.app.proxy import persistence
+    from backend.tests.stage3_cluster import NAME, connection_options, verify
+
+    with stage3_db.connect() as conn:
+        schema = conn.exec_driver_sql("SELECT current_schema()").scalar_one()
+    assert schema.startswith("run_")
+    options = connection_options()
+    url = URL.create(
+        "postgresql+psycopg", username=options["user"], password=options["password"],
+        host=options["host"], port=options["port"], database=NAME,
+        query={"hostaddr": options["hostaddr"], "sslmode": options["sslmode"]},
+    )
+    monkeypatch.setattr(persistence, "build_database_url", lambda: url)
+    engine = persistence.create_writer_engine()
+
+    @event.listens_for(engine, "connect")
+    def select_schema(db, record):
+        verify(db)
+        db.execute("SELECT set_config('search_path', %s, false)", (schema,))
+        db.commit()
+
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture
 def client():
     # Create a fresh in-memory SQLite database for each test.
     test_engine = create_engine(

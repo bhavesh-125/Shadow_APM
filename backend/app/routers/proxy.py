@@ -14,6 +14,7 @@ from backend.app.config import settings
 from backend.app.database import SessionLocal
 from backend.app.proxy.forwarder import CONNECTIONS, TIMEOUT, create_transport, forward, forwarding
 from backend.app.proxy.observation import Attempt, Observations
+from backend.app.proxy.persistence import ObservationWorker, create_writer_engine
 from backend.app.proxy.policy import RegistryUnavailable, authorize_destination, lookup_registration
 from backend.app.proxy.profiles import DEMO_ROUTES
 from backend.app.proxy.validation import PolicyError, validate_request
@@ -44,9 +45,15 @@ async def lifespan(app: FastAPI):
     state.admission = asyncio.Semaphore(CONNECTIONS)
     state.registry_session = SessionLocal
     state.upstream_deadline = 10.0
+    state.worker = None
     state.accepting = False
     try:
-        state.observations = Observations()
+        if settings.telemetry_enabled:
+            state.worker = ObservationWorker(
+                create_writer_engine(), DEMO_ROUTES,
+                settings.observation_capacity
+            )
+        state.observations = Observations(state.worker.submit if state.worker else None)
         async with create_transport() as transport:
             state.transport = transport
             state.accepting = True
@@ -55,6 +62,8 @@ async def lifespan(app: FastAPI):
             finally:
                 state.accepting = False
     finally:
+        if state.worker:
+            await state.worker.stop()
         access.removeFilter(_safe_access)
         for logger in loggers:
             logger.removeFilter(safe_transport_log)
