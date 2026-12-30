@@ -530,3 +530,187 @@ Complete the final source/configuration review, verify `.env.example` contains p
 #### Resume instruction
 
 Read this update and inspect the actual repository. Do not redo verified Stage 1 work. Finish the consolidated Stage 1 review, but do not stage or commit without explicit approval. After Stage 1 is finalized, begin Stage 2 by creating the independent MovieBookingAPI outside the ShadowAPM repository.
+
+---
+
+### 29 December 2026 — Stage 3 MIRROR-PROXY, Tasks 3.1 and 3.2
+
+**Verified complete for the design and policy scope.** The owner finalized v1.2. Checked all 15 sections and ten roadmap entries and updated approval in docs/STAGE_3_MIRROR_PROXY_DESIGN.md. This supersedes the Stage 2 handoff. Branch main, latest commit 96891dd.
+
+- Updated backend/app/config.py and .env.example with an optional positive registration ID. Leaving SHADOWAPM_PROXY_ORIGINAL_API_ID unset denies every destination. Verify the local ID before enabling it.
+- Created backend/app/proxy/__init__.py and backend/app/proxy/policy.py. lookup_registration reads fresh data and returns an immutable Registration or None. RegistryUnavailable distinguishes a database failure. authorize_destination requires an active development row, matching operator ID, development/test runtime and exact approved root at http://127.0.0.1:9001. It returns the fixed origin. Extend the binding to explicit profiles for 3.10.
+- Created backend/tests/test_proxy_policy.py and updated PROJECT_PROGRESS.md. Verified denial cases, fresh lookup after disablement and event-loop progress during a blocked lookup. No outbound transport or migration introduced.
+
+**Database design.** SessionLocal uses a cached synchronous PostgreSQL engine with pre-ping and default pooling. Existing get_db yields a request session that FastAPI can hold through response delivery. The proxy instead opens, reads and closes one session inside an AnyIO worker thread. At integration, supply a shared per-process registry limiter and bound admission before scheduling reads. For 3.7 give the single telemetry consumer a separate limiter and dedicated one-connection pool with zero overflow to preserve lookup capacity. Perform session creation, insert, commit or rollback and close in one worker call. Bound pool wait, connect and database statement times independently. Verify delayed-write isolation and shutdown against PostgreSQL at integration. Live database behavior and forwarding remain unverified.
+
+PowerShell verification from D:\ShadowAPM using the virtual environment
+
+```powershell
+git branch --show-current
+git log -1 --oneline
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe -m pytest backend/tests/test_proxy_policy.py -q -o faulthandler_timeout=10
+.venv\Scripts\python.exe -m pytest -q --tb=line
+.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --tb=line
+git diff --check
+git status --short
+```
+
+Initial runs hit Windows access denial for pytest temporary storage and cache. Switched to in-memory SQLite with StaticPool and disabled the cache for verification. Final full suite passed 85 tests with two deprecation warnings (Starlette TestClient/httpx and HTTP 422 constant).
+
+Resume at Task 3.3 in docs/STAGE_3_MIRROR_PROXY_DESIGN.md. Verify typed paths, query keys, methods, framing and header rules including rejection cases before 3.4 forwarding.
+
+### 29 December 2026 — Task 3.3 verified complete
+
+Reviewed AGENTS.md, progress, Stage 0 and approved Stage 3 v1.2. Reproduced 85 baseline passes on main at 96891dd. Earlier Stage 2 handoff predates approval. The current binding accepts exactly the root local original. Its literal comparison is narrower than general structural URL normalization. Stage 3.3 uses the approved bodyless subset and explicit header policy from v1.2.
+
+Created backend/app/proxy/profiles.py (five demonstration templates), backend/app/proxy/validation.py (raw ASCII path and numeric IDs, deny all query keys, GET only, declared and streamed body checks, header and framing policies, response size declaration) and backend/tests/test_proxy_validation.py. Updated PROJECT_PROGRESS.md. The shared matcher rejects conflicting templates. Separate request and response allowlists replace correlation values, strip connection-nominated fields and suppress cookies. No network dispatch in this task.
+
+PowerShell in D:\ShadowAPM
+
+- .venv\Scripts\python.exe -m pytest backend/tests/test_proxy_validation.py backend/tests/test_proxy_policy.py -q -p no:cacheprovider --tb=line — 74 passed including 51 new cases, FastAPI test-only integration and negative cases. One deprecation warning.
+- .venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --tb=line — 136 passed, two existing deprecation warnings.
+- git diff --check — exit 0, line-ending warnings. git status --short --untracked-files=all reviewed.
+
+Next task 3.4 requires transport verification before enabling forwarding and separate authorization before changing the independent demo generator and server instrumentation. Live forwarding and security checkpoint pending.
+
+### 29 December 2026 — Task 3.4 in progress, blocked pending separate demo approval
+
+Read-only inspection confirmed two required changes outside this repository. scripts/traffic.py has a seed option but lacks the required read-only option. common/tracing.py installs FastAPI instrumentation without a correlation server hook. Per the owner's stopping condition, request separate approval for each before proceeding. No demo, database or trace edits. Only PROJECT_PROGRESS.md changed during this inspection.
+
+Commands from D:\ShadowAPM
+- .venv\Scripts\python.exe -c "import httpx,inspect; print(httpx.__version__,inspect.signature(httpx.AsyncHTTPTransport)); print(inspect.getsource(httpx.AsyncHTTPTransport.handle_async_request))"
+- rg -n 'cookies.extract_cookies|_send_handling_redirects' .venv/Lib/site-packages/httpx/_client.py
+- rg -n 'read-only|read_only|correlation_id|server_request_hook|X-Correlation-ID|FastAPIInstrumentor|--seed' D:\ShadowAPM_Demo_Apps\MovieBookingAPI -g '*.py' -g '!**/.venv/**' | Select-Object -First 20
+
+HTTPX 0.29.0 direct transport delegates to the connection pool below client cookie extraction and redirect handling. Candidate only. No transport behavior verified. Resume 3.4 with offline transport and security tests before enabling outbound requests. Approval needed for the four-pattern read-only generator and canonical correlation UUID server-span hook. Live integration, transport isolation, resource limits, deadlines, log privacy and 3.5 remain pending.
+
+### 29 December 2026 — Task 3.4 verified for the original development profile
+
+User approved both demo modifications. Created backend/app/proxy/forwarder.py, backend/app/routers/proxy.py, backend/tests/test_proxy_forwarding.py, backend/tests/test_proxy_transport.py and backend/tests/test_proxy_live.py. Updated backend/app/main.py and PROJECT_PROGRESS.md. In D:\ShadowAPM_Demo_Apps\MovieBookingAPI updated scripts/traffic.py, common/tracing.py and app/main.py. Only the app opts into the UUID hook. The original mixed workload remains the default. Tests used only --read-only on live services.
+
+Before registering the router, 31 offline tests passed and a real two-origin loopback transport test passed. The sole GET dispatch uses a fixed authorized URL, fresh headers, a shared HTTPX 0.29 transport without a client cookie jar, redirects, retries or environment proxies, eight connections and four registry workers. The 10-second outer deadline covers dispatch through full bounded reads. Phase limits are 2/5/5/1 seconds. Uvicorn proxy access records mask the target. A temporary test registry used real SQLAlchemy sessions in SQLite. The read-only PostgreSQL check timed out in the sandbox and returned zero matching registrations on retry outside it. No PostgreSQL changes. Tests used temporary synthetic original data with the approved original and its seat dependency, preserving existing databases and trace files.
+
+PowerShell in D:\ShadowAPM
+- .venv\Scripts\python.exe -c "from backend.app.database import SessionLocal; from sqlalchemy import text; s=SessionLocal(); print(s.execute(text('select id,is_active,environment from registered_apis where base_url=:url'),{'url':'http://127.0.0.1:9001'}).all()); s.close()"
+- .venv\Scripts\python.exe -m pytest backend/tests/test_proxy_forwarding.py -q -p no:cacheprovider --tb=line
+- .venv\Scripts\python.exe -m pytest backend/tests/test_proxy_transport.py -q -p no:cacheprovider --tb=short
+- $env:SHADOWAPM_TEST_DEMO = 'D:\ShadowAPM_Demo_Apps\MovieBookingAPI'
+- .venv\Scripts\python.exe -m pytest -q -s -p no:cacheprovider --tb=short
+- git diff --check
+
+Full suite 169 passed, two existing deprecation warnings. Diff check exited 0 with line-ending warnings. Live run shadowapm-original-27bah2w5 matched five direct and proxied responses, plus 16/16 HTTP 200 per seeded generator run. 42 GET application server spans, 21 with UUIDs. Two isolated HTTP fixture origins verified cookie isolation across destinations. Second registered application onboarding remains 3.10. Deployment registry integration remains untested. Next task 3.5 matches observations to spans and verifies timing, counters and failure semantics.
+
+### 29 December 2026 — Task 3.5 verified complete for the controlled GET profile
+
+Created backend/app/proxy/observation.py. Updated backend/app/proxy/forwarder.py, backend/app/proxy/validation.py, backend/app/routers/proxy.py, backend/tests/test_proxy_forwarding.py, backend/tests/test_proxy_transport.py, backend/tests/test_proxy_live.py and PROJECT_PROGRESS.md. Branch main, HEAD 96891dd. No staged changes.
+
+Attempt starts at authorized dispatch and stops before cleanup. The frozen Observation carries registration ID, internally generated UUID, original source, GET, safe template, monotonic duration in ms, UTC time, optional actual upstream status and bounded failure category. The process stores only the latest event (4 KiB maximum) and aggregate counters. Test-only collection compares a complete run against exported spans. Disconnect cancels the upstream operation and triggers bounded cleanup. HTTP core debug filtering is scoped to dispatch. The development response media allowlist accepts JSON, problem JSON and plain text when declared. Unsupported declared media produce 502.
+
+PowerShell from D:\ShadowAPM (matrix command keys)
+- P — .venv\Scripts\python.exe -m pytest backend/tests/test_proxy_validation.py backend/tests/test_proxy_policy.py -q -p no:cacheprovider --tb=line
+- F — .venv\Scripts\python.exe -m pytest backend/tests/test_proxy_forwarding.py -q -p no:cacheprovider --tb=line
+- T — .venv\Scripts\python.exe -m pytest backend/tests/test_proxy_transport.py -q -p no:cacheprovider --tb=short
+- L — $env:SHADOWAPM_TEST_DEMO = 'D:\ShadowAPM_Demo_Apps\MovieBookingAPI'
+  followed by .venv\Scripts\python.exe -m pytest -q -s -p no:cacheprovider --tb=short
+- git diff --check
+- git diff --cached --stat
+- git status --short --untracked-files=all
+- git log -1 --oneline
+
+First 3.5 full run passed 172 tests. Final full run passed 175 with two existing deprecation warnings (Starlette TestClient and HTTP 422 name). F passed 37. git diff --check exited 0 with line-ending warnings. No skips or failures in L. L invokes scripts/traffic.py --read-only --seed 17 --count 16 --rate 20 --base-url for both original and proxy. Evidence directory C:\Users\HP\AppData\Local\Temp\shadowapm-original-qdkiblks. Independent final PowerShell checks
+
+    $evidence = 'C:\Users\HP\AppData\Local\Temp\shadowapm-original-qdkiblks\data\traces'
+    $spans = Get-Content -LiteralPath (Join-Path $evidence 'movie-app-original.jsonl') | ConvertFrom-Json
+    $spans | Where-Object kind -eq 'SpanKind.SERVER' | Group-Object { $_.attributes.'http.method' } | Select-Object Name,Count
+    ($spans | Where-Object { $_.attributes.'shadowapm.correlation_id' } | Select-Object -ExpandProperty attributes | Select-Object -ExpandProperty shadowapm.correlation_id -Unique).Count
+    @(Get-NetTCPConnection -State Listen | Where-Object LocalPort -in 9001,9101,9002,9102).Count
+
+Results were 42 GET server spans, 21 distinct correlation IDs and zero listeners.
+
+| Task | Acceptance criterion | Test or evidence | Command executed | Actual result | Verification status |
+|---|---|---|---|---|---|
+| 3.3 | Typed raw paths, numeric IDs and profile boundaries | test_profile_paths, test_noncanonical_paths, test_independent_template_and_conflicts | P, L | Five allowed patterns, conflicting and malformed routes denied | Passed |
+| 3.3 | Queries, method and body restrictions | test_denied_requests, test_fastapi_request_boundary | P, L | Query, wrong method, encoded separator and body rejected | Passed |
+| 3.3 | Framing, credentials and headers | test_bad_headers, test_request_allowlist, test_filtered_response, test_unsupported_response | P, L | Ambiguities rejected and allowlists enforced | Passed |
+| 3.4 | Exact independent authorization and async registry | test_no_send_on_mismatch, test_zero_dispatch, test_registry_failure_leaves_event_loop_responsive | P, F, L | Zero sends on denial, event loop responsive during delayed lookup | Passed |
+| 3.4 | GET fidelity and safe 4xx/5xx | test_original_only, test_supported_response | F, L | Five live byte/status/content-type matches, synthetic 404 and 503 preserved | Passed |
+| 3.4 | Lower-level transport, cookies and capacity | test_cookie_isolation_and_connection_bounds, test_admission_limit | T, F, L | Two fixture origins, both orders, sequential and concurrent, no cookie transfer, ninth blocked send returned 503 | Passed |
+| 3.4 | No redirects, retries or environment proxy | test_transport_configuration, test_single_attempt, test_response_limits and loopback transport | T, F, L | One send, redirect rejected, invalid environment proxy ignored | Passed |
+| 3.4 | Phase limits, total deadline and resource release | test_single_attempt, test_trickle_deadline, test_disconnect_closes_upstream | F, L | Simulated phase errors classified, trickle hit outer deadline, stream closed | Passed |
+| 3.4 | Size, encoding and media | test_response_limits, test_unsupported_response, test_bad_headers | P, F, L | 5 MiB accepted, excess denied, unsupported media rejected | Passed |
+| 3.4 | Read-only generator and prefix | test_original_only | L | 100-item deterministic plan, four patterns, 16 successes per live run, GET only | Passed |
+| 3.4 | UUID replacement, upstream and server hook | test_supported_response, test_original_only | F, L | Caller value replaced, invalid/duplicate UUIDs ignored, 21 server UUIDs | Passed |
+| 3.5 | Exact trace linkage | test_original_only | L | All 21 UUIDs matched, seat lookup client and dependency server shared application trace ID | Passed |
+| 3.5 | Timing, safe event contract and limits | test_timing_and_privacy, test_observation_limit | F, L | Controlled 125 ms interval, UTC timestamp, template only, oversized event skipped | Passed |
+| 3.5 | Outcome and counter semantics | test_single_attempt, test_trickle_deadline, test_zero_dispatch, test_original_only | F, L | Absent status before headers, known 200 retained on timeout, 21 received/forwarded/observed | Passed |
+| 3.5 | Privacy and independent failure handling | test_sensitive_inputs, test_observation_failure_preserves_response | F, L | Synthetic markers filtered in tested log paths, build failure preserved response | Passed |
+| Integration | Configured PostgreSQL registration for original | Read-only query in 3.4 | See 3.4 | No matching row, live tests used SQLite registry | Not tested |
+| Later | Independent registered second application, queue persistence and migration | Outside authorized tasks | None | Deferred to 3.10, 3.7 and 3.6 | Not tested |
+
+No live timeout fault injection, production performance evaluation or persistence claims. Stop for owner review. Next only after approval is Task 3.6 review of live historical rows, ORM, schemas, tests, indexes, relationships and migration compatibility. Task 3.7 depends on those decisions.
+
+### Batch 2 — Task 3.6 preflight, blocked pending provisioning approval
+
+Owner accepted the controlled GET profile. Created docs/evidence/stage-3/verification.md with exact regression and read-only diagnostic commands, the prior correlation evidence, results and proposed schema. Updated PROJECT_PROGRESS.md. On main at 96891dd, git diff --check passed with line-ending warnings. git diff --cached --stat was empty. MovieBookingAPI has no Git repository. Its 17 tests passed with one warning and eight data files matched by SHA-256. Linked PostgreSQL 16.13 is at b975ddffbd13 with zero telemetry rows. The active movie entry uses localhost instead of the required IP literal and the ID binding is unset. The linked role cannot provision databases. Next request approval for an isolated PostgreSQL 16 cluster and synthetic test database, then verify 3.6 before starting 3.7. No application or database changes in this preflight.
+
+### Task 3.6 — Verified on isolated PostgreSQL after owner approval
+
+On main at 96891dd. Created backend/tests/stage3_cluster.py, backend/tests/test_telemetry_postgres.py and backend/migrations/versions/a2c4f68db731_extend_telemetry.py. Updated backend/app/models/telemetry_metric.py, backend/app/schemas/telemetry_metric.py, backend/app/proxy/observation.py, backend/migrations/env.py, backend/tests/conftest.py, backend/tests/test_proxy_live.py and PROJECT_PROGRESS.md. Owner accepted the demo activation change.
+
+Extended telemetry_metrics with nullable API FK, UUID, original source, bounded failure and selected client status. Legacy fields stay intact. Added outcome check and API/time and correlation indexes. Upgrade b975ddffbd13 to a2c4f68db731 preserves legacy rows. Downgrade locks the table and refuses correlated data. Verified two historical fixtures, round trip, valid outcomes and failed lossy rollback. Live proxy used a PostgreSQL synthetic registration with an explicit binding and matched 21 UUIDs. Test connections verify database, role, directory, loopback address and port. Each run uses fresh schemas and injects the verified connection into Alembic. No migration on the linked database.
+
+PowerShell from D:\ShadowAPM
+```powershell
+.venv\Scripts\python.exe -B backend/tests/stage3_cluster.py provision
+.venv\Scripts\python.exe -B backend/tests/stage3_cluster.py status
+$env:SHADOWAPM_TEST_PG = 'stage3'
+$env:SHADOWAPM_TEST_DEMO = 'D:\ShadowAPM_Demo_Apps\MovieBookingAPI'
+.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider --tb=short backend/tests/test_telemetry_postgres.py
+.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider --tb=short
+git diff --check
+```
+Isolated shadowapm_stage3_test on 127.0.0.1 port 64213. Focused 12 passed, full 187 passed, two existing warnings, diff check exit 0 with line-ending warnings. Next Task 3.7 bounded worker and persistence. Keep isolated cluster for testing and stop after verification.
+
+### Task 3.7 — Verified complete for the isolated PostgreSQL development profile
+
+Branch main, HEAD 96891dd. Created backend/app/proxy/persistence.py and backend/tests/test_observation_worker.py. Updated .env.example, backend/app/config.py, backend/app/proxy/observation.py, backend/app/routers/proxy.py, backend/app/schemas/telemetry_metric.py, backend/tests/conftest.py, backend/tests/test_proxy_forwarding.py, backend/tests/test_proxy_live.py, backend/tests/test_telemetry_postgres.py, docs/evidence/stage-3/verification.md and PROJECT_PROGRESS.md.
+
+Bounded queue, drop-new insertion, one consumer and dedicated one-thread PostgreSQL pool. Fresh sessions per event, safe templates only, no automatic retry. Separate counters for commit uncertainty and shutdown losses. Five-second drain. Default capacity 100. Persistence requires explicit activation because the linked database awaits separate migration approval.
+
+See docs/evidence/stage-3/verification.md for the exact PowerShell commands in D:\ShadowAPM, full matrix and cluster procedure. L passed 1, W passed 6, F passed 194, expanded C passed 20 and final F passed 196 with two known warnings. Normal live run matched all 21 PostgreSQL rows to observations and traces. Blocked writer run completed 21 proxied GETs before release and retained the first three with capacity two plus one in flight. Default saturation retained 101 of 102. Forced refusal and recovery, transaction rollback, unknown acknowledgement, drain timeout and worker exit tests passed. git diff --check passed with line-ending warnings, no staged diff.
+
+Verified isolated loopback-only PostgreSQL with SCRAM and no other sessions, stopped the instance and confirmed all five ports closed, data retained. No changes to existing linked PostgreSQL or MovieBookingAPI in this implementation. Queue and counters are volatile. Test schemas remain on disk. Stop for owner review. Task 3.8 and any linked migration require further authorization.
+
+### Stage 3.8 — Verified complete
+
+Activated primary shadowapm at 127.0.0.1:5432, authorized URL correction for ID 1 and local .env binding and persistence. Two private full archives restored and checked on isolated cluster before respective Alembic upgrades b975ddffbd13 → a2c4f68db731 → c728c4191c0a. New revision expands GET-only constraint. Primary GET row matched server span. See docs/evidence/stage-3/completion.md for recovery details, commands and results. Changed proxy profiles, validation, router, observation, telemetry schema/model, migration and related tests. Strict JSON-object POST, no retries, unknown write outcomes reported. 64 focused and 210 full tests passed, git diff --check clean apart from line-ending notices. Synthetic booking and payment succeeded and a committed delayed booking produced 504 once. Next Task 3.9 security and isolation. No demo source changes.
+
+### Task 3.9 — Security and failure isolation verified
+
+In D:\ShadowAPM with SHADOWAPM_TEST_PG=stage3 and SHADOWAPM_TEST_DEMO=D:\ShadowAPM_Demo_Apps\MovieBookingAPI, ran .venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider --tb=short (228 passed, two existing warnings, 49.54 seconds) and git diff --check (exit 0 with line-ending warnings). Updated backend/app/proxy/validation.py and tests test_proxy_validation.py, test_proxy_forwarding.py and test_observation_worker.py. Verified split body at and over 1 MiB, header casing and framing, invalid numbers, POST denial and redirect, isolated registry refusal with zero dispatch and subsequent recovery. Repeated destination, cookie isolation, timeout, cancellation, pool, metadata, saturation, failure and shutdown tests. Next 3.10 independent profile and evaluation.
+
+### Task 3.10 and Stage 3 — Verified complete for controlled development
+
+On main at 96891dd. Created backend/tests/fixtures/catalog.py, backend/tests/test_proxy_profiles.py, backend/tests/test_stage3_evaluation.py and docs/evidence/stage-3/completion.md in this completion batch. Updated backend/app/config.py, backend/app/proxy/policy.py, backend/app/proxy/validation.py, backend/app/routers/proxy.py, validation and worker tests, and PROJECT_PROGRESS.md. Additional loopback-only GET bindings use distinct approved ports 9200–9299, registered base paths, typed templates and an optional bounded numeric query. The two-application integration test registered both services in isolated PostgreSQL. Six concurrent/interleaved requests matched distinct UUIDs and correct application templates. No second binding in primary.
+
+From D:\ShadowAPM the dedicated profile tests passed 10, the separate evaluation passed, and final complete suite passed 239 with two existing deprecation warnings, no failures or skips.
+```powershell
+$env:SHADOWAPM_EVALUATE = '1'
+$env:SHADOWAPM_TEST_PG = 'stage3'
+$env:SHADOWAPM_TEST_DEMO = 'D:\ShadowAPM_Demo_Apps\MovieBookingAPI'
+.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider --tb=short
+git diff --check
+git diff --cached --stat
+git status --short --untracked-files=all
+.venv\Scripts\python.exe -m alembic heads
+.venv\Scripts\python.exe -B backend/tests/stage3_cluster.py stop
+```
+
+See docs/evidence/stage-3/completion.md for the acceptance matrix, commands, onboarding, recovery, measurement methodology and full trial results. Dedicated evaluation 720 successful measured GETs. Median of trial medians 5.529 ms direct, 10.203 ms forward only, 12.931 ms with persistence (133.9% above direct). Normal saved 144/144. Delayed and saturated eight-slot trials dropped 45 and 117 respectively. Development results only.
+
+Final audit confirmed primary c728c4191c0a, two registrations and one linked GET observation. Both backup hashes verified. Fixture server stopped with data retained. Of the checked ports only 5432 remained listening. Git diff check clean with line-ending notices. Credential-pattern scan matched the example placeholder. No staged changes, commits or pushes. Owner review is next. Stage 4 SHIELD-PII has not started.
+
+### Stage 3 local commit review
+
+The owner approved seven local commits. Architecture 659e5e3, GET forwarding 0e05245, schema dff132a, persistence f7e25a8, JSON POST e3e9a79 and application profiles and evaluation d49f400 are on main. The seventh commit collects the Stage 3 progress and evidence. The combined implementation matches the verified working files. Push and Stage 4 remain outside this approval.
