@@ -1,6 +1,6 @@
 # ShadowAPM — PROJECT_PROGRESS.md
 
-> **Latest state is in the 2026-12-24 update at the end.** Sections 1 and 12 are the earlier baseline, kept as history.
+> **The last entry records current status.** Earlier milestones, approval boundaries and failed experiments are preserved as history.
 
 > **Purpose:** This is the single source of truth for the actual, verified development state of ShadowAPM. It records what has happened, not what we hope has happened. Update it after every meaningful task, test, architectural decision or interruption.
 >
@@ -794,3 +794,135 @@ The owner approved seven local commits. Architecture 659e5e3, GET forwarding 0e0
 The owner subsequently approved the two remaining documentation commits and GitHub synchronization. Committed the historical Stage 2 handoff in b636899 and the repository guidelines in 88dc265. After git fetch origin, main was 11 commits ahead and zero behind. Reviewed all 95 outgoing file versions across 61 paths. The credential scan found placeholders and synthetic test cases. The outgoing history included the Stage 3 design, implementation, migrations, tests and sanitized evidence. The full diff reported five pre-existing Stage 1 whitespace findings.
 
 From D:\ShadowAPM, git push origin main fast-forwarded https://github.com/bhavesh-125/Shadow_APM from 6a927c4 to 88dc265. Verified git rev-parse HEAD origin/main returned 88dc265dc8a9732b7ec93d39100a509ef6ae62a5 twice and git status --short --branch showed a clean working tree. Stage 3 is complete for controlled development. Await separate owner authorization before starting Stage 4 SHIELD-PII.
+
+### Stage 4.1 — SHIELD-PII design drafted, awaiting owner approval
+
+The owner authorized review and planning only. Reviewed the architecture, proxy flow, observation contracts, persistence worker and prior evidence on main at ea60b81. Drafted [Stage 4 design v1.0](docs/STAGE_4_SHIELD_PII_DESIGN.md) and updated this handoff. The draft proposes default-off per-route capture, source exclusion of credentials, a separate bounded queue, a second output check and ephemeral sanitized results.
+
+From D:\ShadowAPM, git status --short --branch and git rev-parse --short HEAD confirmed the starting baseline. A read-only Python document check verified 10 local links, nine sequential tasks, paired fences and whitespace. Runtime behavior remains at Stage 3. No Stage 4 tests or implementation have been executed. Wait for owner design approval before Task 4.2 policy and data contracts.
+
+### Stage 4.1 — SHIELD-PII design v1.1 updated, awaiting owner approval
+
+Revised [Stage 4 design v1.1](docs/STAGE_4_SHIELD_PII_DESIGN.md), superseding the v1.0 proposal above. Status is design updated, awaiting owner approval. Stage 4 remains incomplete. Only the design document and this progress log were edited for this revision.
+
+Proposed architecture decisions and reasons for the amendments:
+
+- Explicitly declared remove fields are omitted. Undeclared fields, including unknown secrets, credentials and identifiers, reject the entire candidate while preserving original forwarding. This removes ambiguous silent omission and gives declared removal and unknown-field rejection separate future acceptance tests.
+- Submit exactly once per eligible local forwarding attempt using a nonblocking put_nowait immediately after Attempt.start and before awaiting the existing transport. Ineligible, invalid and denied requests make zero attempts. Queue-full and submission failures leave original forwarding intact. This simplifies capture scheduling while preserving the single-send, timeout, disconnect and uncertain POST guarantees. Attempt.start establishes a local attempt only, so an immediately failed transport may still produce a candidate. Candidates cannot trigger replay, fault injection or downstream business operations.
+- Use one asynchronous event-loop consumer with no dedicated SHIELD executor, processing timeout or late-result path. Retain the 64 KiB limits, 50 waiting items plus one in flight, structural bounds, 2 s queue age and cooperative 1 s shutdown allowance. The simpler lifecycle avoids thread and timeout coordination. SHIELD performs bounded work without blocking I/O, database calls or arbitrary recursive traversal.
+- Read the policy setting as a raw string in Settings and parse policy JSON separately. Missing, empty, malformed, invalid, duplicate, overlapping or conflicting configuration disables capture safely with fixed reason codes. Invalid optional configuration must preserve FastAPI startup and Stage 3 behavior. A deliberately broken environment value is a future startup and forwarding regression test.
+- Retain sequential Tasks 4.2–4.9 with revised acceptance gates, failure handling, resource limits, flow diagram and evaluation requirements. Default-off, separately authorized synthetic capture and ephemeral results remain the proposed scope.
+
+Trade-offs and remaining risks include whole-candidate losses from schema drift or conservative rejection, optional configuration errors disabling all capture, immediate transport failures still being counted as local attempts, queue drops and volatile results. Synchronous sanitization and projection can block the shared event loop, delaying forwarding or cooperative shutdown. Encoded size limits do not establish actual Python memory use. Tasks 4.6 and 4.9 must measure event-loop blocking, forwarding latency, CPU usage and memory under maximum-size and saturated workloads. Material forwarding impact requires work to stop for architecture review. The material-impact criterion is still to be agreed before evaluation. The planned privacy, startup, lifecycle and forwarding acceptance tests remain unexecuted.
+
+Documentation verification from D:\ShadowAPM: reviewed the complete v1.1 design and both documentation diffs. The read-only document check confirmed 10 local links, nine sequential tasks, paired fences, no obsolete capture proposals and no new trailing whitespace. git diff --check exited 0 with a line-ending notice. The separate no-index check of the untracked design reported no whitespace errors (exit 1 because the file differs from the empty baseline). Historical progress whitespace remains as recorded.
+
+Next planned task is 4.2, policy and data contracts, only after explicit owner approval. No implementation, application tests, environment changes, migrations, dependency changes, staging, commits or pushes were performed in this revision. Stage 3 remains the implemented baseline.
+
+### Stage 4.1 approved — Batch 1 authorized
+
+The owner approved v1.1 and Tasks 4.2–4.5 in order, offline only. Stage 4 remains incomplete. Stop before Task 4.6 for review. See [Batch 1 evidence](docs/evidence/stage-4/batch-1.md) for commands and results.
+
+Task 4.2 — Added offline policy compilation, immutable contracts, raw optional settings and example defaults. Broken environment startup and mock forwarding passed. Focused 28 passed, full 267 passed (76.14 s), zero failures or skips, one focused and two full deprecation warnings. git diff --check exited 0 with line-ending notices.
+
+Task 4.3 — Added offline metadata projection. Verified header exclusions, binding checks, path and query rejection and direct candidate inspection. Focused 24 passed, full 291 passed (74.00 s), zero failures or skips, one focused and two full deprecation warnings. git diff --check exited 0 with line-ending notices.
+
+Task 4.4 — Added bounded JSON projection and typed substitutions. Both focused runs passed including the refined post-normalization key boundary. Focused 32 passed, full 323 passed (71.68 s), zero failures or skips, one focused and two full deprecation warnings. git diff --check exited 0 with line-ending notices.
+
+Task 4.5 — Independent candidate and output validation, fault-path tests and direct privacy checks passed. No observed sensitive marker leakage in the tested offline sinks. Focused 27 passed, full 350 passed (71.71 s), zero failures or skips, one focused and two full deprecation warnings. git diff --check exited 0 with line-ending notices.
+
+### Stage 4 Batch 1 — Offline gates passed, awaiting review
+
+Updated .env.example, backend/app/config.py, docs/STAGE_4_SHIELD_PII_DESIGN.md and this log. Added backend/app/shield/{contracts,policy,projection,sanitizer}.py, backend/tests/test_shield_{policy,projection,json,privacy}.py and [Batch 1 evidence](docs/evidence/stage-4/batch-1.md) with exact commands, scope, acceptance matrix and proposed thresholds.
+
+Fresh baseline 239 passed, combined offline 111 passed, final full suite 350 passed. The read-only primary revision and repository head both matched c728c4191c0a. Verified and stopped the retained isolated PostgreSQL fixture. No primary changes, demo edits or live capture. Stage 4 remains incomplete. Performance, real integration and exporter checks are pending. Next planned Task 4.6 requires owner review of Batch 1 and the proposed impact criteria. No worker implementation started.
+
+### Stage 4 Batch 2 — Owner approval
+
+Batch 1 accepted offline, including vocabulary, signed 64-bit integers and 64 policies within 64 KiB. Owner approved Task 4.6 followed by 4.7 only after all gates pass. Three of five pairs trigger review for p95 lag growth ≥ 2 ms, either synchronous phase p95 > 2 ms, median latency growth ≥ 10% and ≥ 1 ms, p95 latency growth ≥ 15% and ≥ 2 ms, CPU growth ≥ 15 points of one core, peak working-set growth ≥ 32 MiB or five-cycle retained growth > 5 MiB. Stop immediately for privacy or forwarding regressions, including severe material stalls. Tasks 4.8–4.9 await review.
+
+### Task 4.6 — Architecture review required, Task 4.7 blocked
+
+Added backend/app/shield/worker.py, backend/tests/test_shield_worker.py, backend/tests/shield_gate.py and [Batch 2 evidence and all paired measurements](docs/evidence/stage-4/batch-2.md). Updated backend/app/shield/contracts.py for weak-reference checks, the design approval and this log. Initial focused run had 118 passes, two failures and one setup error. Corrected cancellation traceback retention and registry fixture discovery. Rerun 121 passed, 239 deselected, one warning. Full suite 360 passed with two existing warnings. No failures or skips on either rerun. git diff --check passed with line-ending notices.
+
+The measurement harness completed all 30 pairs in 208.77 s with one pass and one warning. The development performance gate failed. CPU increased by at least 15 percentage points in 5/5 largest policy-valid pairs, 4/5 artificial boundary pairs and 3/5 saturated pairs. Largest-valid telemetry dropped 1,042 of 5,000 versus zero baseline. All 60,000 measured forwards succeeded. All accepted items reconciled and no candidate weak references survived settling. No sensitive leaks observed in tested offline sinks. Concurrent disconnect stress remains unverified. The isolated fixture was verified and stopped. Read-only primary revision c728c4191c0a. Stage 4 remains incomplete. Stop for owner architecture review before further work. No proxy integration or Tasks 4.8–4.9 started.
+
+### Task 4.6 — Optimization and re-evaluation passed, awaiting owner review
+
+Owner authorized Task 4.6 optimization and repeat only. Updated backend/app/shield/{policy,contracts,sanitizer}.py, backend/tests/test_shield_privacy.py and backend/tests/shield_gate.py. Added [repeat measurements and exact commands](docs/evidence/stage-4/task-4.6-reevaluation.md). Compiled immutable policy constants and separate fixed-shape size checks reduce repeated validation work. Added dynamic byte-count and forged-input regression checks and writer instrumentation. Generic sizing for many small fields can cost more. No proxy, worker capacity, writer implementation or threshold changes.
+
+128 focused passes (239 deselected, one warning), 367 full passes (two warnings), all 30 matched pairs completed (one harness pass, one warning). No failures or skips. CPU triggers fell to zero for largest-valid and artificial boundary, one each for saturation and pause. No recurring breaches. All 60,000 measured observations persisted. Largest-valid enabled telemetry improved from 3,958/5,000 to 5,000/5,000, with peak writer depth 69/100. All SHIELD counters reconciled. Separate five deadline and five disconnect checks passed under concurrent load. No observed offline privacy leak. Verified and stopped the isolated fixture, read-only primary revision c728c4191c0a. Stage 4 remains incomplete. Task 4.7 awaits explicit owner approval.
+
+### Task 4.7 — MIRROR-PROXY integration verified with synthetic fixtures, awaiting review
+
+Owner accepted Task 4.6 and authorized Task 4.7 only. Updated .env.example comments, backend/app/proxy/{validation,forwarder}.py, backend/app/routers/proxy.py, backend/app/shield/{projection,sanitizer,worker}.py, the Stage 4 design and this log. Added backend/tests/test_shield_integration.py and [Task 4.7 evidence, commands and acceptance matrix](docs/evidence/stage-4/task-4.7.md).
+
+Capture defaults off. Opted-in development/test GETs and test-only booking POSTs require original authorization and exact capture permission. A valid candidate receives one nonblocking offer immediately after Attempt.start and before the transport await. Verified zero offers for denial, invalid input, stale permissions, pre-start disconnect and cancellation. Verified fidelity, UUID, single-send, uncertain POST, saturation and independent telemetry. Eight concurrent 64 KiB bodies with a delayed synthetic registry held 2,220,160 shallow container bytes for 108.73–127.61 ms in the final focused run. Parse slots cleared before transport. No observed sensitive markers in the inspected candidate or telemetry surfaces.
+
+Final integration 22 passed, combined SHIELD 150 passed with 239 deselected, full regression 389 passed in 82.39 s. Zero failures or skips. One focused and two full deprecation warnings. git diff --check passed with line-ending notices. Verified and stopped the isolated fixture. Read-only primary revision c728c4191c0a. No primary changes, MovieBookingAPI source edits, staging, commits or pushes. Stage 4 remains incomplete. Next planned Task 4.8 live privacy and regression awaits explicit review. Task 4.9 evaluation remains pending.
+
+### Stage 4 Batch 3 — Task 4.7 accepted
+
+The owner accepted Task 4.7 within its verified controlled synthetic scope. Task 4.8 is authorized. Task 4.9 requires the complete live privacy and regression gate to pass first. Any prohibited marker disclosure blocks release and requires review. Stage 5 remains outside scope.
+
+### Task 4.8 — Live privacy failure, architecture review required
+
+Added backend/tests/test_shield_live.py and [sanitized live evidence](docs/evidence/stage-4/task-4.8.md), [blocked Task 4.9 status](docs/evidence/stage-4/task-4.9.md) and [incomplete Stage 4 matrix](docs/evidence/stage-4/completion.md). The existing preflight suite passed 389 with two warnings in 82.85 s before adding the gate. The new focused test failed once in 4.45 s with one warning and no skips. MovieBookingAPI exported the proxied movie path marker in http.target and http.url on the correlated server span. Original application receipt was authorized. Trace retention blocks the MovieBookingAPI capture profile and Stage 4 release. Local capture confirmed disabled and the temporary profile ended. No application or exporter changes. Request owner review before remediation.
+
+The identity-verified isolated PostgreSQL fixture stopped. Read-only primary revision c728c4191c0a. No primary writes or local environment edits. Remaining Task 4.8 checks and the post-change full suite are unverified due to the mandatory stop. Task 4.9 and Stage 5 did not start.
+
+### Task 4.8 — Authorized demo correction and controlled rerun passed
+
+The owner approved a narrow MovieBookingAPI tracing and logging change. Shared span filtering now uses route templates or a fixed fallback, strips unapproved attributes and event details and preserves correlation, trace relationships, HTTP status and timing. Suppressed request logs and removed the compensation identifier. Recheck the SDK ending hook on upgrades. Both demo instances are running and all four services passed health checks. The separate local inventory lists 93 legacy traces with identifier-bearing paths or queries. No checked historical marker format matched and no historical file was deleted.
+
+[Task 4.8 rerun](docs/evidence/stage-4/task-4.8.md) preserves the initial failure. The original live test passed unchanged, then the expanded test passed with zero observed prohibited leaks, unapproved outputs or duplicate sends. Added independent failure, shutdown and eight-request retention checks in backend/tests/test_shield_isolation.py. All 16 passed. Pending disconnects suppressed capture while original sends could still start. MovieBookingAPI passed 21 tests and ShadowAPM passed 406 with no skips or failures. The isolated PostgreSQL fixture stopped. Read-only primary revision c728c4191c0a. No ShadowAPM runtime changes in this correction.
+
+[Stage 4 remains incomplete](docs/evidence/stage-4/completion.md). Await owner review before Task 4.9. No integrated performance evaluation or Stage 5 work started.
+
+### Task 4.8 accepted and Task 4.9 stopped for architecture review
+
+The owner accepted Task 4.8 in its corrected synthetic scope and authorized historical cleanup and integrated evaluation. [Cleanup inventory](docs/evidence/stage-4/task-4.8.md#authorized-historical-cleanup-after-acceptance) records 89 temporary files removed, four regular traces rotated with 16 corrected spans preserved, zero skipped. Both instances passed health and linked-trace checks. Ordinary deletion carries no physical erasure guarantee. No further demo source changes.
+
+Added backend/tests/shield_evaluation.py and [Task 4.9 evidence](docs/evidence/stage-4/task-4.9.md). Fresh baselines passed 406 ShadowAPM and 21 demo tests. Focused checks passed 39. The seeded run passed with 150 approved outputs, 50 whole-record rejections and zero observed marker leaks or unapproved outputs. The separate GET gate failed once after three rotations. All 720 measured responses matched and telemetry persisted 720/720. With a cooperative 20 ms delay, p95 scheduling lag rose 2.238, 2.773 and 2.715 ms against disabled references, meeting the three-of-five trigger. The measurement includes drain. Cause remains unresolved. No further pairs or performance workloads ran after the stop.
+
+Isolated PostgreSQL verified and stopped. Read-only primary revision c728c4191c0a. Local .env unchanged. [Stage 4 incomplete](docs/evidence/stage-4/completion.md). Next decision is owner architecture review before resuming Task 4.9. No Stage 5 work.
+
+### Task 4.9A — Scheduling investigation, architecture review pending
+
+The owner accepted historical cleanup and the prior controlled functional, regression and seeded findings. Stage 4 remains incomplete. The original failed experiment and historical 406/21 baselines are preserved. No runtime change, final acceptance repeat or Stage 5 work was authorized or performed.
+
+[Investigation and individual measurements](docs/evidence/stage-4/task-4.9-investigation.md) from backend/tests/shield_scheduling.py and backend/tests/shield_timer_probe.py. The unchanged combined lag gate recurred in 4/5 diagnostic pairs (+5.302, +2.728, +5.274, +1.299, +2.706 ms). Detailed delayed runs breached in 2/5 combined and 0/5 forwarding-only comparisons. The serial timer control reproduced the combined increase in 3/5 with capture disabled. Normal processing did so in 0/5. Delayed drain can increase the share of slow wakes. Detailed instrumentation showed recurring latency differences in a second adjacent comparison. Neither instrumentation neutrality nor a single runtime bottleneck was established.
+
+Both diagnostic tests passed their accounting and fidelity checks. All 2,680 measured and supplemental GETs persisted. The isolated PostgreSQL instance was verified and stopped. No primary writes, demo source changes, local environment edits or threshold changes. Await owner review of measurement attribution and instrumentation before any optimization or acceptance repeat. Task 4.9 remains open.
+
+### Task 4.9B — Recorder correction validated, combined gate still failed
+
+The owner accepted 4.9A and authorized measurement work only. Added backend/tests/shield_measurement.py and backend/tests/shield_measurement_check.py alongside the unchanged reference. The recorder partitions preallocated samples at the last response and aggregates offline. No rich diagnostic hooks or changes to thresholds. [Individual measurements and commands](docs/evidence/stage-4/task-4.9-measurement.md).
+
+Six offline checks passed, then all seven validation checks passed. All 960 measured GETs persisted with one dispatch per request. No recurring increase was observed when comparing revised against reference within either capture state. Both variants reproduced the combined scheduling breach in 3/5 delayed-versus-disabled pairs. Client p95 crossed the trigger in 3/5 reference pairs and 1/5 revised pairs. The discrepancy remains unresolved. No equivalence or acceptance claim. Isolated PostgreSQL verified and stopped. No runtime changes, full matrix repeat or Stage 5 work. Stage 4 remains incomplete pending owner review.
+
+### Task 4.9C — Complete integrated matrix failed, architecture review required
+
+The owner accepted 4.9B for diagnostics and authorized one bounded optimization and final evaluation batch. Added backend/tests/shield_final.py. Attribution showed varying upstream, registry and residual costs. No single cause for the client p95 discrepancy was established. Compiled fixed bodyless GET envelope lengths in backend/app/shield/policy.py and avoided redundant empty-queue yields in worker.py while keeping the backlog yield. Independent validation and all thresholds remain active. Added privacy and worker regressions. Median local chain time fell from 105.201 to 12.807 µs.
+
+[Final architecture review](docs/evidence/stage-4/task-4.9-final.md), [all individual results](docs/evidence/stage-4/task-4.9-final-trials.csv) and [acceptance record](docs/evidence/stage-4/completion.md). All 86 arms completed, with 61,400/61,400 measured responses and telemetry rows. Seeded inputs produced 150 approved outputs and 50 whole-record rejections. Largest valid, artificial 64 KiB boundary, concurrent stress and five-cycle retention ran. Maximum settled growth 3.47 MiB. The final assertion failed. Delayed GET lag, delayed GET client p95 and injected failure stress client p95 each crossed in three of five pairs. No further tuning.
+
+The host repeat passed 47 focused checks after a sandbox fixture setup error. Live, isolation and forwarding passed 39. ShadowAPM passed 408 default tests and MovieBookingAPI passed 21. Both demos healthy and linked after restoration. Isolated PostgreSQL verified and stopped. Read-only primary revision c728c4191c0a. No primary, local .env or independent application source edits. Stage 4 remains incomplete. Stop for owner review before further work. Stage 5 has not started.
+
+### Task 4.9D — Targeted latency attribution, owner review required
+
+Added backend/tests/shield_latency.py and [diagnostic findings](docs/evidence/stage-4/task-4.9-latency.md) with [50 individual arm measurements](docs/evidence/stage-4/task-4.9-latency.csv). Test-only timing with unchanged reference controls. Combined scheduling lag recurred in 4/5 delayed GET comparisons. Client median recurred in 3/5 injected failure stress comparisons. Client p95 crossed in 2/5 in each condition. The prior final matrix failure remains in force.
+
+The largest instrumented delayed GET tail difference lay in transport through headers. Instrumentation itself coincided with material client differences. All 5,000 instrumented stress failures completed during the corresponding transport wait. Registry dispatch, read and resumption contributed to one large tail shift. The evidence cannot establish a unique causal bottleneck. The focused diagnostic passed in 294.51 s with one existing deprecation warning. All 26,200 measured requests persisted. Isolated PostgreSQL verified and stopped. No runtime, architecture, threshold or demo source changes. Stage 4 remains incomplete. Await owner review before further work.
+
+### Stage 4 complete — autonomous correction and verification
+
+The owner accepted 4.9D and authorized Stage 4 completion and Stage 5 planning. Timer calibration and isolated storage comparisons justified a lifespan-scoped Windows timer request for configured development/test proxies, a fresh parameterized registry read and one validated Core insert per observation. No changes to independent validation, default-off capture, queue limits, original authorization, dispatch, deadlines, uncertain writes or replay authority.
+
+[Acceptance record](docs/evidence/stage-4/completion.md) · [Measurements and limitations](docs/evidence/stage-4/task-4.9-closure.md) · [Full repeat](docs/evidence/stage-4/task-4.9-closure-matrix.txt) · [Commands](docs/evidence/stage-4/task-4.9-closure-commands.md)
+
+Both complete 86-arm matrices passed the original combined gate and all mandatory criteria. Per run 61,400 measured responses and persisted observations, 150 approved projections, 50 whole-record rejections and no detected seeded marker leakage. Maximum five-cycle growth 2.67 and 2.83 MiB. First run individual archival was interrupted after measurement. Preserved available rows and all summaries, recorded a failed repeat setup due to absent listeners, restored both demo instances and saved all individual repeat results. CPU and tail latency varied. Scope remains controlled synthetic development only.
+
+412 ShadowAPM tests, 21 MovieBookingAPI, 169 focused SHIELD and 36 targeted checks passed, with overlap. Verified shadowapm_stage3_test on 64213 and stopped it after testing. Primary read-only revision c728c4191c0a. No primary writes, local .env or demo source edits. No staging, commit or push.
+
+Next decision is owner review of the [Stage 5 ECHO-BOX design](docs/STAGE_5_ECHO_BOX_DESIGN.md). Three proposed autonomous batches cover offline authority and audit, integration and isolated dispatch, then evaluation and release. Stage 5 runtime and migrations remain unauthorized.
