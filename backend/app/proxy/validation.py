@@ -32,6 +32,15 @@ class ValidatedRequest:
     query: str = ""
 
 
+@dataclass(slots=True, repr=False)
+class ParsedBody:
+    """Request-local handoff. Never part of a forwarded request or observation."""
+
+    routes: frozenset[tuple[int, str]]
+    limit: int
+    value: dict | None = None
+
+
 def _match_route(path: str, templates: tuple[str, ...]) -> str:
     parts = path.split("/")
     matches = []
@@ -133,6 +142,7 @@ async def validate_request(
     request: Request, templates: tuple[str, ...], correlation_id: UUID,
     post_templates: tuple[str, ...] = (),
     profiles: tuple[LocalProfile, ...] = (),
+    parsed: ParsedBody | None = None,
 ) -> ValidatedRequest:
     raw = request.scope.get("raw_path", b"")
     match = re.fullmatch(rb"/proxy/([1-9][0-9]{0,9})(/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)", raw)
@@ -184,6 +194,8 @@ async def validate_request(
             raise PolicyError(400) from None
         if not isinstance(decoded, dict):
             raise PolicyError(400)
+        if parsed is not None and len(body) <= parsed.limit and (api_id, template) in parsed.routes:
+            parsed.value = decoded
     return ValidatedRequest(api_id, path, template, headers, request.method, bytes(body), query)
 
 

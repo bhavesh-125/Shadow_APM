@@ -1,7 +1,7 @@
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -57,8 +57,20 @@ class Settings(BaseSettings):
 
     proxy_original_api_id: int | None = Field(default=None, ge=1, le=2147483647)
     telemetry_enabled: bool = False
+    # Keep optional SHIELD parsing outside application startup.
+    shield_enabled: bool | None = Field(default=False, repr=False, exclude=True)
+    shield_policies: str = Field(default="", repr=False, exclude=True)
     observation_capacity: int = Field(default=100, ge=1, le=100)
     proxy_profiles: tuple[LocalProfile, ...] = Field(default=(), max_length=16)
+
+    @field_validator("shield_enabled", mode="before")
+    @classmethod
+    def safe_activation(cls, value: object) -> bool | None:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return {"true": True, "false": False}.get(value.strip().lower())
+        return None
 
     @model_validator(mode="after")
     def unique_bindings(self):

@@ -12,6 +12,10 @@ from backend.app.proxy.observation import Observation
 from backend.app.schemas.telemetry_metric import OriginalMetricCreate
 
 
+# No identity-map entry or generated ID is needed by the one-way writer.
+_insert_metric = TelemetryMetric.__table__.insert().inline()
+
+
 def create_writer_engine() -> Engine:
     return create_engine(
         build_database_url(), pool_size=1, max_overflow=0, pool_timeout=1,
@@ -30,9 +34,8 @@ def persist(engine: Engine, observation: Observation, templates: tuple[str, ...]
         return "invalid"
     metric = OriginalMetricCreate.model_validate(observation)
     with Session(engine) as session:
-        session.add(TelemetryMetric(**metric.model_dump()))
         try:
-            session.flush()
+            session.execute(_insert_metric, metric.model_dump())
         except Exception:
             session.rollback()
             raise

@@ -2,12 +2,20 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from anyio import CapacityLimiter, to_thread
+from sqlalchemy import bindparam, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.app.config import Settings
 from backend.app.database import SessionLocal
 from backend.app.models.registered_api import RegisteredAPI
+
+
+# Reuse only the statement. Read all authorization inputs in a fresh session.
+_api = RegisteredAPI.__table__.c
+_lookup = select(_api.id, _api.environment, _api.base_url, _api.is_active).where(
+    _api.id == bindparam("requested")
+)
 
 
 class RegistryUnavailable(Exception):
@@ -27,7 +35,7 @@ def _read_registration(
 ) -> Registration | None:
     try:
         with session_factory() as session:
-            row = session.get(RegisteredAPI, api_id)
+            row = session.execute(_lookup, {"requested": api_id}).one_or_none()
             if row is None:
                 return None
             return Registration(row.id, row.environment, row.base_url, row.is_active)

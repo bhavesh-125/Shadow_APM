@@ -8,6 +8,8 @@ from starlette.responses import Response
 
 from backend.app.proxy.observation import Attempt
 from backend.app.proxy.validation import PolicyError, RESPONSE_LIMIT, response_headers
+from backend.app.shield.contracts import Candidate
+from backend.app.shield.worker import ShieldWorker
 
 
 CONNECTIONS = 8
@@ -42,11 +44,23 @@ async def _buffer(response: httpx.Response, correlation: UUID) -> Response:
     return result
 
 
+def _submit(shield: ShieldWorker, candidate: Candidate) -> None:
+    attempts = shield.counts["attempted"]
+    try:
+        shield.submit(candidate)
+    except Exception:
+        # Account for an adapter failing before the worker records the offer.
+        if shield.counts["attempted"] == attempts:
+            shield.counts["attempted"] += 1
+            shield.counts["submission_failure"] += 1
+
+
 async def forward(
     transport: httpx.AsyncBaseTransport,
     outbound: httpx.Request,
     attempt: Attempt,
     deadline: float,
+    capture: tuple[ShieldWorker, Candidate] | None = None,
 ) -> Response:
     upstream = None
     error = None
@@ -54,6 +68,9 @@ async def forward(
     try:
         async with asyncio.timeout(deadline):
             attempt.start()
+            if capture is not None:
+                _submit(*capture)
+                del capture
             upstream = await transport.handle_async_request(outbound)
             attempt.status = upstream.status_code
             return await _buffer(upstream, attempt.correlation)

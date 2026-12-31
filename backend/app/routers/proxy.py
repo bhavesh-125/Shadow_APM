@@ -17,7 +17,13 @@ from backend.app.proxy.observation import Attempt, Observations
 from backend.app.proxy.persistence import ObservationWorker, create_writer_engine
 from backend.app.proxy.policy import RegistryUnavailable, authorize_destination, lookup_registration
 from backend.app.proxy.profiles import DEMO_POST_ROUTES, DEMO_ROUTES
-from backend.app.proxy.validation import PolicyError, validate_request
+from backend.app.proxy.scheduling import proxy_timers
+from backend.app.proxy.validation import ParsedBody, PolicyError, ValidatedRequest, validate_request
+from backend.app.shield.contracts import LIMIT, WIDTH, Candidate, Reject
+from backend.app.shield.policy import configure
+from backend.app.shield.projection import project_metadata
+from backend.app.shield.sanitizer import project_validated
+from backend.app.shield.worker import ShieldWorker
 
 
 def _safe_access(record: logging.LogRecord) -> bool:
@@ -31,6 +37,17 @@ def _safe_access(record: logging.LogRecord) -> bool:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    with proxy_timers(settings) as active:
+        app.state.precise_timers = active
+        try:
+            async with _proxy_resources(app):
+                yield
+        finally:
+            app.state.precise_timers = False
+
+
+@asynccontextmanager
+async def _proxy_resources(app: FastAPI):
     access = logging.getLogger("uvicorn.access")
     access.addFilter(_safe_access)
     # HTTP core debug messages can include entire upstream response headers.
@@ -46,8 +63,21 @@ async def lifespan(app: FastAPI):
     state.registry_session = SessionLocal
     state.upstream_deadline = 10.0
     state.worker = None
+    state.shield = None
+    state.shield_posts = frozenset()
     state.accepting = False
     try:
+        configuration = configure(settings)
+        state.shield_reason = configuration.reason
+        if configuration.policies:
+            try:
+                state.shield = ShieldWorker(configuration)
+                state.shield_posts = frozenset(
+                    (p.route.api_id, p.route.template) for p in configuration.policies
+                    if p.route.method == "POST" and p.route.environment == "test"
+                )
+            except Exception:
+                state.shield_reason = "consumer_unavailable"
         if settings.telemetry_enabled:
             extra = tuple(route for p in settings.proxy_profiles for route in p.routes)
             state.worker = ObservationWorker(
@@ -63,6 +93,11 @@ async def lifespan(app: FastAPI):
             finally:
                 state.accepting = False
     finally:
+        if state.shield:
+            try:
+                await state.shield.stop()
+            except Exception:
+                state.shield_reason = "shutdown_failure"
         if state.worker:
             await state.worker.stop()
         access.removeFilter(_safe_access)
@@ -79,12 +114,81 @@ async def _disconnect(request: Request) -> None:
             return
 
 
-async def _send(request: Request, outbound: httpx.Request, attempt: Attempt) -> Response:
+def _prepare(
+    request: Request, target: ValidatedRequest, origin: str, attempt: Attempt,
+    parsed: ParsedBody | None,
+) -> tuple[ShieldWorker, Candidate] | None:
+    shield = request.app.state.shield
+    if shield is None:
+        return None
+    try:
+        if not shield.ready:
+            shield.counts["unavailable"] += 1
+            return None
+        policy = next((p for p in shield.configuration.policies
+                       if p.route.api_id == target.api_id and p.origin == origin
+                       and p.route.environment == settings.environment
+                       and p.route.method == target.method and p.route.template == target.template), None)
+        if policy is None or (target.method == "POST" and settings.environment != "test"):
+            shield.counts["ineligible"] += 1
+            return None
+        headers = request.scope["headers"]
+        if len(target.body) > LIMIT or len(headers) > WIDTH:
+            shield.counts["oversize"] += 1
+            return None
+        # Only names participate. Never copy header values into SHIELD.
+        if any(len(name) > 64 for name, _ in headers):
+            shield.counts["oversize"] += 1
+            return None
+        names = tuple((name.decode("ascii"), "") for name, _ in headers)
+        meta = project_metadata(policy, policy.route, origin, attempt.correlation,
+                                target.path, names, target.query)
+        if meta is Reject.SOURCE:
+            shield.counts["unsafe_input"] += 1
+            return None
+        candidate = project_validated(policy, meta, parsed.value if parsed else None, len(target.body))
+        if isinstance(candidate, Reject):
+            shield.counts[candidate.value] += 1
+            return None
+        return shield, candidate
+    except Exception:
+        shield.counts["build_failure"] += 1
+        return None
+
+
+async def _send(
+    request: Request, outbound: httpx.Request, attempt: Attempt,
+    capture: tuple[ShieldWorker, Candidate] | None = None,
+) -> Response:
     state = request.app.state
-    operation = asyncio.create_task(
-        forward(state.transport, outbound, attempt, state.upstream_deadline)
-    )
-    disconnected = asyncio.create_task(_disconnect(request))
+    if capture is None:
+        operation = asyncio.create_task(
+            forward(state.transport, outbound, attempt, state.upstream_deadline)
+        )
+        disconnected = asyncio.create_task(_disconnect(request))
+    else:
+        # Let the existing receiver observe an already pending ASGI disconnect.
+        owner = asyncio.current_task()
+        disconnected = asyncio.create_task(_disconnect(request))
+
+        async def dispatch() -> Response:
+            nonlocal capture
+            if owner.cancelling():
+                raise ClientDisconnect()
+            shield, candidate = capture
+            try:
+                if disconnected.done() or not shield.eligible(candidate):
+                    shield.counts["ineligible"] += 1
+                    capture = None
+            except Exception:
+                shield.counts["unavailable"] += 1
+                capture = None
+            del candidate
+            sending = forward(state.transport, outbound, attempt, state.upstream_deadline, capture)
+            capture = None
+            return await sending
+
+        operation = asyncio.create_task(dispatch())
     try:
         await asyncio.wait((operation, disconnected), return_when=asyncio.FIRST_COMPLETED)
         if operation.done():
@@ -109,13 +213,16 @@ async def proxy(request: Request) -> Response:
     counts = state.observations.counts
     counts["received"] += 1
     attempt = None
+    parsed = None
     try:
         if not state.accepting or state.admission.locked():
             counts["admission_full"] += 1
             raise PolicyError(503)
         async with state.admission:
+            if request.method == "POST" and state.shield_posts and state.shield.ready:
+                parsed = ParsedBody(state.shield_posts, LIMIT)
             target = await validate_request(
-                request, DEMO_ROUTES, correlation, DEMO_POST_ROUTES, settings.proxy_profiles
+                request, DEMO_ROUTES, correlation, DEMO_POST_ROUTES, settings.proxy_profiles, parsed
             )
             registration = await lookup_registration(
                 target.api_id, state.registry_limit, state.registry_session
@@ -138,7 +245,10 @@ async def proxy(request: Request) -> Response:
             if outbound.url.raw_path != resource.encode("ascii"):
                 raise PolicyError(400)
             attempt = Attempt(state.observations, target, correlation)
-            return await _send(request, outbound, attempt)
+            sending = _send(request, outbound, attempt, _prepare(request, target, origin, attempt, parsed))
+            if parsed is not None:
+                parsed.value = None
+            return await sending
     except PolicyError as exc:
         status = exc.status
         if status < 500:
@@ -154,6 +264,9 @@ async def proxy(request: Request) -> Response:
     except ClientDisconnect:
         counts["disconnected"] += 1
         status = 400
+    finally:
+        if parsed is not None:
+            parsed.value = None
     headers = {"X-Correlation-ID": str(correlation)}
     if attempt is not None and attempt.write_uncertain:
         headers["X-ShadowAPM-Write-Outcome"] = "unknown"
