@@ -926,3 +926,21 @@ Both complete 86-arm matrices passed the original combined gate and all mandator
 412 ShadowAPM tests, 21 MovieBookingAPI, 169 focused SHIELD and 36 targeted checks passed, with overlap. Verified shadowapm_stage3_test on 64213 and stopped it after testing. Primary read-only revision c728c4191c0a. No primary writes, local .env or demo source edits. No staging, commit or push.
 
 Next decision is owner review of the [Stage 5 ECHO-BOX design](docs/STAGE_5_ECHO_BOX_DESIGN.md). Three proposed autonomous batches cover offline authority and audit, integration and isolated dispatch, then evaluation and release. Stage 5 runtime and migrations remain unauthorized.
+
+### Stage 4 formal acceptance and synchronized checkpoint
+
+The owner accepted SHIELD-PII for verified controlled synthetic use. Reviewed modified and untracked files for scope, credential-like values, trace exports, test markers and generated artifacts. Only synthetic values and placeholders were identified. Removed two trailing blank lines in diagnostic tests. No repeat of the Stage 4 performance matrix. Confirmed the intended bhavesh-125/Shadow_APM main tip matched ea60b81 before a normal push. Published 58e9581 (runtime), dcc3c70 (tests) and a7a53ba (design and evidence including failed trials). Verified HEAD, origin/main and the remote branch all at a7a53ba0e0d7adaaec428d034bf298e689e6c039.
+
+### Stage 5 complete — ECHO-BOX supervised local read scope
+
+The owner authorized all three batches and isolated migrations. Corrected the [architecture](docs/STAGE_5_ECHO_BOX_DESIGN.md) before implementation. Added independent authorization, a verified Windows listener and peer, bounded two-signal handoff after successful local response, strict read-only transport, atomic reservation and persistent UUID tombstones. No automatic activation. [Acceptance and exact verification](docs/evidence/stage-5/completion.md) · [Database rehearsal](docs/evidence/stage-5/batch-1.md) · [Live utility and isolation](docs/evidence/stage-5/batch-2.md) · [Performance record](docs/evidence/stage-5/evaluation.md).
+
+Rehearsed migration e501a170bc01 only on verified isolated PostgreSQL. Fixed pacing after one demo run lost a nominal read to completion jitter. Both fixtures subsequently delivered 100/100 measured reads at 5/s. Preserved the stale-barrier setup failure and first full CPU failure. Reduced the reserve/confirm/finalize CPU measurement from 2.875 to 1.500 ms via atomic SQL and fewer round trips. The [final matrix](docs/evidence/stage-5/matrix-3.txt) passed all 90 comparisons with 65,000/65,000 original observations persisted, worst timed synchronous ECHO step 1.210 ms and five-cycle growth at most 3.32 MiB. CPU variability and intentional rate/queue drops remain material limitations.
+
+ShadowAPM full suite 466 passed, six subsequent additional checks passed separately, independent demo 21 passed. Restored both local demo instances. Verified and stopped the isolated database. Primary revision c728c4191c0a unchanged. No primary migration, .env edit, independent source change or Stage 5 commit. No Docker or machine firewall enforcement. The reviewed fixtures and grant assertions define the trust boundary.
+
+Stage 5 is ready for owner review in the working tree. Stage 6 has not begun. ECHO cannot generate writes. Future write scenarios need an independent sandbox-only driver.
+
+### Stage 5 provisional acceptance and checkpoint review
+
+The owner provisionally accepted supervised local read replay and authorized a four-commit checkpoint followed by Stage 6 design only. The [final review](docs/evidence/stage-5/completion.md#final-checkpoint-review) reconciled both complete performance matrices and the incomplete first attempt from saved data. No performance rerun or primary migration. Current default collection has 472 tests. A separate offline check passed 58 with 21 database-dependent skips. Stage 6 implementation remains unauthorized.
