@@ -18,6 +18,7 @@ class ShieldWorker:
         self.counts = Counter()
         self.stopping = False
         self.active = False
+        self.echo = None
         self.task = asyncio.create_task(self._consume(), name="shield-consumer")
         self.task.add_done_callback(self._exit)
 
@@ -80,6 +81,8 @@ class ShieldWorker:
         try:
             result = sanitize(policy, candidate)
             if type(result) is Sanitized:
+                if self.echo is not None:
+                    self.echo.hook(self.echo.output, candidate, result)
                 return "success"
             if result is Reject.OUTPUT:
                 return "output_rejected"

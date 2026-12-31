@@ -11,6 +11,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import Response
 
 from backend.app.config import settings
+from backend.app.echo import runtime as replay
 from backend.app.database import SessionLocal
 from backend.app.proxy.forwarder import CONNECTIONS, TIMEOUT, create_transport, forward, forwarding
 from backend.app.proxy.observation import Attempt, Observations
@@ -64,6 +65,8 @@ async def _proxy_resources(app: FastAPI):
     state.upstream_deadline = 10.0
     state.worker = None
     state.shield = None
+    state.echo = None
+    state.echo_reason = "disabled"
     state.shield_posts = frozenset()
     state.accepting = False
     try:
@@ -85,6 +88,14 @@ async def _proxy_resources(app: FastAPI):
                 settings.observation_capacity
             )
         state.observations = Observations(state.worker.submit if state.worker else None)
+        startup = getattr(state, "echo_startup", None)
+        if startup is not None and state.shield and state.worker:
+            try:
+                state.echo = await replay.start(startup, settings, state.shield)
+                state.shield.echo = state.echo
+                state.echo_reason = "enabled"
+            except Exception:
+                state.echo_reason = "echo_unavailable"
         async with create_transport() as transport:
             state.transport = transport
             state.accepting = True
@@ -93,6 +104,13 @@ async def _proxy_resources(app: FastAPI):
             finally:
                 state.accepting = False
     finally:
+        if state.echo:
+            state.shield.echo = None
+            try:
+                async with asyncio.timeout(1):
+                    await state.echo.stop()
+            except Exception:
+                state.echo_reason = "echo_shutdown_failure"
         if state.shield:
             try:
                 await state.shield.stop()
@@ -191,6 +209,8 @@ async def _send(
         operation = asyncio.create_task(dispatch())
     try:
         await asyncio.wait((operation, disconnected), return_when=asyncio.FIRST_COMPLETED)
+        if disconnected.done() and getattr(state, "echo", None):
+            request.scope["echo_disconnected"] = True
         if operation.done():
             return operation.result()
         raise ClientDisconnect()
@@ -245,10 +265,33 @@ async def proxy(request: Request) -> Response:
             if outbound.url.raw_path != resource.encode("ascii"):
                 raise PolicyError(400)
             attempt = Attempt(state.observations, target, correlation)
-            sending = _send(request, outbound, attempt, _prepare(request, target, origin, attempt, parsed))
+            capture = _prepare(request, target, origin, attempt, parsed)
+            echo = getattr(state, "echo", None)
+            slot = None
+            if (echo and capture and target.method == "GET" and not target.query
+                    and not target.body and "x-replay-id" not in request.headers):
+                slot = echo.hook(echo.admit, capture[1])
+            sending = _send(request, outbound, attempt, capture)
+            del capture
             if parsed is not None:
                 parsed.value = None
-            return await sending
+            if slot is None:
+                return await sending
+            try:
+                response = await sending
+                if (response.status_code == 200 and response.background is None
+                        and not request.scope.get("echo_disconnected")):
+                    # Starlette runs this local signal only after the final ASGI send.
+                    async def completed():
+                        echo.hook(echo.complete, correlation, slot)
+
+                    response.background = completed
+                else:
+                    echo.hook(echo.abort, correlation, slot)
+                return response
+            except BaseException:
+                echo.hook(echo.abort, correlation, slot)
+                raise
     except PolicyError as exc:
         status = exc.status
         if status < 500:
