@@ -73,6 +73,7 @@ class RegisteredAPICreate(SchemaBase):
     environment: Literal[
         "development",
         "staging",
+        "sandbox",
         "production",
     ] = "development"
 
@@ -98,6 +99,7 @@ class RegisteredAPIUpdate(SchemaBase):
     environment: Literal[
         "development",
         "staging",
+        "sandbox",
         "production",
     ] | None = None
 

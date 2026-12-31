@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
+from backend.app.echo.contracts import sandbox_url
 from backend.app.models import RegisteredAPI
 from backend.app.schemas import RegisteredAPICreate, RegisteredAPIRead, RegisteredAPIUpdate
 
@@ -24,6 +25,8 @@ def register_api(
     api_data: RegisteredAPICreate,
     db: Session = Depends(get_db),
 ):
+    if api_data.environment == "sandbox" and not sandbox_url(api_data.base_url):
+        raise HTTPException(422, "Invalid sandbox registration.")
     existing_api = db.scalar(
         select(RegisteredAPI).where(
             RegisteredAPI.base_url == api_data.base_url
@@ -117,6 +120,10 @@ def update_registered_api(
             detail="At least one field must be provided for an update.",
         )
 
+    if updates.get("environment", registered_api.environment) == "sandbox" and not sandbox_url(
+        updates.get("base_url", registered_api.base_url)
+    ):
+        raise HTTPException(422, "Invalid sandbox registration.")
     if "base_url" in updates:
         existing_api = db.scalar(
             select(RegisteredAPI).where(
